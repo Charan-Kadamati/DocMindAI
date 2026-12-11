@@ -1,0 +1,364 @@
+"""End-to-end FastAPI tests for validation, session isolation, RAG retrieval, and error handling."""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from pathlib import Path
+
+import httpx
+import pytest
+
+from backend.app.config import Settings
+from backend.app.main import create_app
+from backend.app.rag.llm_client import (
+    GeminiLLMClient,
+    LLMGenerationResult,
+    LLMTimeoutError,
+    MissingAPIKeyError,
+    QuotaExhaustedError,
+)
+from tests.conftest import build_synthetic_pdf_bytes
+
+
+class ASGITestClient:
+    """Socket-free synchronous wrapper over httpx.ASGITransport for FastAPI tests."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    def request(self, method: str, url: str, **kwargs) -> httpx.Response:
+        async def _send() -> httpx.Response:
+            transport = httpx.ASGITransport(app=self.app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+                return await client.request(method, url, **kwargs)
+
+        return asyncio.run(_send())
+
+    def get(self, url: str, **kwargs) -> httpx.Response:
+        return self.request("GET", url, **kwargs)
+
+    def post(self, url: str, **kwargs) -> httpx.Response:
+        return self.request("POST", url, **kwargs)
+
+    def delete(self, url: str, **kwargs) -> httpx.Response:
+        return self.request("DELETE", url, **kwargs)
+
+
+class StubLLMClient(GeminiLLMClient):
+    """Deterministic test double for external Gemini API calls."""
+
+    def __init__(self, mode: str = "ok") -> None:
+        super().__init__(api_key="test-key", model_name="gemini-3.5-flash-lite")
+        self.mode = mode
+        self.calls = 0
+        self.suggestion_calls = 0
+
+    def generate_answer(self, system_instruction: str, prompt: str, **kwargs) -> LLMGenerationResult:
+        is_suggestion_req = "comprehension questions" in system_instruction
+        if is_suggestion_req:
+            self.suggestion_calls += 1
+        else:
+            self.calls += 1
+
+        provider = kwargs.get("provider", "gemini")
+        model = kwargs.get("model_override") or self.model_name
+        custom_key = kwargs.get("custom_api_key")
+        if self.mode == "missing_key" or (provider in ("openai", "anthropic") and not custom_key):
+            label = "GEMINI_API_KEY" if provider == "gemini" else f"{provider} API key"
+            raise MissingAPIKeyError(f"{label} is not configured.")
+        if self.mode == "quota":
+            raise QuotaExhaustedError("Gemini API quota exhausted.")
+        if self.mode == "timeout":
+            raise LLMTimeoutError("Gemini API request timed out.")
+        if self.mode == "json_suggestions" and is_suggestion_req:
+            return LLMGenerationResult(
+                text='["What is the refund window?", "Who approves enterprise discounts?"]',
+                model=model,
+                llm_time_ms=15.0,
+                provider=provider,
+            )
+        return LLMGenerationResult(
+            text=f"NovaSphere targets 99.95% monthly API availability via {provider}:{model} [sample.pdf, p. 1].",
+            model=model,
+            llm_time_ms=42.5,
+            provider=provider,
+        )
+
+
+def make_test_client(
+    tmp_path: Path, shared_embedding_service, llm_mode: str = "ok"
+) -> tuple[ASGITestClient, StubLLMClient]:
+    settings = Settings(
+        gemini_api_key="test-key" if llm_mode != "missing_key" else "",
+        session_storage_dir=tmp_path / "sessions",
+        rate_limit_requests=100,
+        rate_limit_window_seconds=60,
+        min_similarity_threshold=0.22,
+    )
+    stub_llm = StubLLMClient(mode=llm_mode)
+    app = create_app(
+        custom_settings=settings,
+        embedding_service=shared_embedding_service,
+        llm_client=stub_llm,
+    )
+    return ASGITestClient(app), stub_llm
+
+
+def test_health_and_sample_metadata(tmp_path: Path, shared_embedding_service):
+    client, _ = make_test_client(tmp_path, shared_embedding_service)
+    res = client.get("/health")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "ok"
+    assert body["embedding_model"] == "all-MiniLM-L6-v2"
+
+    sample_res = client.get("/api/sample")
+    assert sample_res.status_code == 200
+    assert sample_res.json()["available"] is True
+    assert len(sample_res.json()["suggested_questions"]) >= 3
+
+
+def test_invalid_file_uploads_and_api_validation(tmp_path: Path, shared_embedding_service):
+    client, _ = make_test_client(tmp_path, shared_embedding_service)
+    sid = str(uuid.uuid4())
+
+    # Invalid session UUID
+    bad_sid = client.get("/api/documents", headers={"X-Session-ID": "not-a-uuid"})
+    assert bad_sid.status_code == 400
+
+    # Non-PDF upload
+    bad_ext = client.post(
+        "/api/documents/upload",
+        headers={"X-Session-ID": sid},
+        files=[("files", ("notes.txt", b"plain text", "text/plain"))],
+    )
+    assert bad_ext.status_code == 400
+
+    # Invalid chunk_overlap >= chunk_size
+    pdf_bytes = build_synthetic_pdf_bytes(["Valid PDF content here."])
+    bad_chunk = client.post(
+        "/api/documents/upload",
+        headers={"X-Session-ID": sid},
+        data={"chunk_size": "200", "chunk_overlap": "200"},
+        files=[("files", ("valid.pdf", pdf_bytes, "application/pdf"))],
+    )
+    assert bad_chunk.status_code == 422
+
+    # Batch upload with one valid PDF and one invalid file must fail atomically (0 docs stored)
+    batch_res = client.post(
+        "/api/documents/upload",
+        headers={"X-Session-ID": sid},
+        files=[
+            ("files", ("first.pdf", pdf_bytes, "application/pdf")),
+            ("files", ("second.txt", b"not a pdf", "text/plain")),
+        ],
+    )
+    assert batch_res.status_code == 400
+    assert client.get("/api/documents", headers={"X-Session-ID": sid}).json()["total_documents"] == 0
+
+    # Empty chat question
+    empty_q = client.post(
+        "/api/chat",
+        headers={"X-Session-ID": sid},
+        json={"question": "   "},
+    )
+    assert empty_q.status_code == 422
+
+
+def test_session_isolation_upload_delete_and_reset(tmp_path: Path, shared_embedding_service):
+    client, stub_llm = make_test_client(tmp_path, shared_embedding_service)
+    session_a = str(uuid.uuid4())
+    session_b = str(uuid.uuid4())
+
+    pdf_a = build_synthetic_pdf_bytes(
+        ["NovaSphere Systems maintains a 99.95% monthly uptime SLA and 15 minute Sev-1 PagerDuty escalation."]
+    )
+
+    upload_a = client.post(
+        "/api/documents/upload",
+        headers={"X-Session-ID": session_a},
+        files=[("files", ("sla_policy.pdf", pdf_a, "application/pdf"))],
+    )
+    assert upload_a.status_code == 201
+    doc_a_id = upload_a.json()["uploaded_documents"][0]["document_id"]
+
+    # Session B must see zero documents and fail to delete Session A's document
+    list_b = client.get("/api/documents", headers={"X-Session-ID": session_b})
+    assert list_b.status_code == 200
+    assert list_b.json()["total_documents"] == 0
+
+    del_b = client.delete(f"/api/documents/{doc_a_id}", headers={"X-Session-ID": session_b})
+    assert del_b.status_code == 404
+
+    # Session A can query its document and receive grounded response + telemetry
+    chat_a = client.post(
+        "/api/chat",
+        headers={"X-Session-ID": session_a},
+        json={"question": "What is NovaSphere's monthly uptime SLA?", "top_k": 3},
+    )
+    assert chat_a.status_code == 200
+    chat_body = chat_a.json()
+    assert stub_llm.calls == 1
+    assert chat_body["grounded"] is True
+    assert chat_body["telemetry"]["embedding_dimensions"] == 384
+    assert chat_body["telemetry"]["indexed_vectors"] >= 1
+    assert len(chat_body["citations"]) >= 1
+
+    # Session B chatting sees zero docs & no leaked history from Session A
+    chat_b = client.post(
+        "/api/chat",
+        headers={"X-Session-ID": session_b},
+        json={"question": "What is NovaSphere's monthly uptime SLA?"},
+    )
+    assert chat_b.status_code == 200
+    assert chat_b.json()["insufficient_evidence"] is True
+    assert len(chat_b.json()["citations"]) == 0
+
+    # Delete doc from Session A and verify vectors drop to 0
+    del_a = client.delete(f"/api/documents/{doc_a_id}", headers={"X-Session-ID": session_a})
+    assert del_a.status_code == 200
+    assert del_a.json()["indexed_vectors"] == 0
+
+    # Reset Session A clears history too
+    reset_a = client.post("/api/session/reset", headers={"X-Session-ID": session_a})
+    assert reset_a.status_code == 200
+    after_reset = client.get("/api/documents", headers={"X-Session-ID": session_a})
+    assert after_reset.json()["chat_history"] == []
+
+
+def test_missing_answer_handling_skips_llm_when_below_threshold(tmp_path: Path, shared_embedding_service):
+    client, stub_llm = make_test_client(tmp_path, shared_embedding_service)
+    sid = str(uuid.uuid4())
+
+    pdf_bytes = build_synthetic_pdf_bytes(
+        ["Vector search uses FAISS IndexFlatIP with 384-dimensional normalized embeddings."]
+    )
+    client.post(
+        "/api/documents/upload",
+        headers={"X-Session-ID": sid},
+        files=[("files", ("vectors.pdf", pdf_bytes, "application/pdf"))],
+    )
+
+    # Completely unrelated query with high threshold forces insufficient-evidence handling
+    res = client.post(
+        "/api/chat",
+        headers={"X-Session-ID": sid},
+        json={
+            "question": "How do you bake a classic French croissant with salted butter?",
+            "min_similarity_threshold": 0.65,
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["insufficient_evidence"] is True
+    assert body["grounded"] is False
+    assert "do not contain enough relevant information" in body["answer"]
+    assert stub_llm.calls == 0
+
+
+@pytest.mark.parametrize(
+    ("llm_mode", "expected_status", "expected_fragment"),
+    [
+        ("missing_key", 503, "GEMINI_API_KEY"),
+        ("quota", 429, "quota"),
+        ("timeout", 504, "timed out"),
+    ],
+)
+def test_llm_errors_are_surfaced_never_faked(
+    tmp_path: Path,
+    shared_embedding_service,
+    llm_mode: str,
+    expected_status: int,
+    expected_fragment: str,
+):
+    client, _ = make_test_client(tmp_path, shared_embedding_service, llm_mode=llm_mode)
+    sid = str(uuid.uuid4())
+    client.post("/api/documents/sample", headers={"X-Session-ID": sid})
+
+    res = client.post(
+        "/api/chat",
+        headers={"X-Session-ID": sid},
+        json={"question": "What are NovaSphere's production SLAs?"},
+    )
+    assert res.status_code == expected_status
+    assert expected_fragment.lower() in res.json()["detail"].lower()
+
+
+def test_custom_provider_byok_and_verify_endpoint(tmp_path: Path, shared_embedding_service):
+    client, _ = make_test_client(tmp_path, shared_embedding_service, llm_mode="ok")
+    sid = str(uuid.uuid4())
+    client.post("/api/documents/sample", headers={"X-Session-ID": sid})
+
+    # OpenAI without X-LLM-API-Key must fail clearly with 503
+    no_key = client.post(
+        "/api/llm/verify",
+        headers={"X-Session-ID": sid},
+        json={"llm_provider": "openai", "llm_model": "gpt-4o-mini"},
+    )
+    assert no_key.status_code == 503
+
+    # With X-LLM-API-Key header, verify and chat succeed for OpenAI and Claude
+    verify_ok = client.post(
+        "/api/llm/verify",
+        headers={"X-Session-ID": sid, "X-LLM-API-Key": "sk-test-openai"},
+        json={"llm_provider": "openai", "llm_model": "gpt-4o-mini"},
+    )
+    assert verify_ok.status_code == 200
+    assert verify_ok.json()["provider"] == "openai"
+    assert verify_ok.json()["model"] == "gpt-4o-mini"
+
+    chat_claude = client.post(
+        "/api/chat",
+        headers={"X-Session-ID": sid, "X-LLM-API-Key": "sk-ant-test"},
+        json={
+            "question": "What are NovaSphere's production SLAs?",
+            "llm_provider": "anthropic",
+            "llm_model": "claude-sonnet-4-20250514",
+        },
+    )
+    assert chat_claude.status_code == 200
+    body = chat_claude.json()
+    assert body["telemetry"]["retrieval_config"]["llm_provider"] == "anthropic"
+    assert body["telemetry"]["retrieval_config"]["llm_model"] == "claude-sonnet-4-20250514"
+    assert "anthropic:claude-sonnet-4-20250514" in body["answer"]
+
+
+def test_custom_pdf_upload_generates_relevant_suggested_questions(tmp_path: Path, shared_embedding_service):
+    # 1) LLM JSON mode
+    client, _ = make_test_client(tmp_path / "llm", shared_embedding_service, llm_mode="json_suggestions")
+    sid = str(uuid.uuid4())
+    custom_pdf = build_synthetic_pdf_bytes(
+        [
+            "Refund Policy: Customers may request a full refund within 30 calendar days of purchase.\n"
+            "Enterprise Discounts: Volume discounts above 25% require VP Finance approval."
+        ]
+    )
+    up = client.post(
+        "/api/documents/upload",
+        headers={"X-Session-ID": sid},
+        files=[("files", ("billing_policy.pdf", custom_pdf, "application/pdf"))],
+    )
+    assert up.status_code == 201
+    questions = up.json()["suggested_questions"]
+    assert "What is the refund window?" in questions
+    assert "Who approves enterprise discounts?" in questions
+
+    # 2) Heuristic fallback mode when no API key is configured
+    client_nokey, _ = make_test_client(tmp_path / "heur", shared_embedding_service, llm_mode="missing_key")
+    sid2 = str(uuid.uuid4())
+    up2 = client_nokey.post(
+        "/api/documents/upload",
+        headers={"X-Session-ID": sid2},
+        files=[("files", ("billing_policy.pdf", custom_pdf, "application/pdf"))],
+    )
+    assert up2.status_code == 201
+    heur_questions = up2.json()["suggested_questions"]
+    assert len(heur_questions) >= 2
+    assert any("billing_policy.pdf" in q for q in heur_questions)
+
+    # Deleting document clears suggested_questions back to empty
+    doc_id = up2.json()["uploaded_documents"][0]["document_id"]
+    deleted = client_nokey.delete(f"/api/documents/{doc_id}", headers={"X-Session-ID": sid2})
+    assert deleted.status_code == 200
+    assert deleted.json()["suggested_questions"] == []
