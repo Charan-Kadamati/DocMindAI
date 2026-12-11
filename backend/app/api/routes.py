@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 import uuid
-from typing import List, Optional
+from typing import Iterator, List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, Response, UploadFile, status
+from fastapi.responses import StreamingResponse
 
 from backend.app.config import Settings
 from backend.app.models.schemas import (
@@ -445,6 +447,105 @@ def chat_with_documents(
         citations=result.citations,
         telemetry=result.telemetry,
         history=updated_history,
+    )
+
+
+def _format_sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+@router.post("/api/chat/stream", tags=["Chat"])
+def chat_with_documents_stream(
+    payload: ChatRequest,
+    request: Request,
+    x_session_id: Optional[str] = Header(default=None, alias="X-Session-ID"),
+    x_llm_api_key: Optional[str] = Header(default=None, alias="X-LLM-API-Key"),
+    deps=Depends(get_app_dependencies),
+) -> StreamingResponse:
+    _, session_store, pipeline, rate_limiter = deps
+    session_id = resolve_session_id(x_session_id)
+    rate_limiter.check(get_client_rate_key(request, session_id))
+    ws = session_store.get_or_create(session_id)
+
+    def _event_generator() -> Iterator[str]:
+        try:
+            for item in pipeline.stream_question(
+                question=payload.question,
+                vector_store=ws.vector_store,
+                chunks=ws.chunks,
+                documents=ws.documents,
+                history=ws.chat_history,
+                top_k=payload.top_k,
+                min_similarity_threshold=payload.min_similarity_threshold,
+                retrieval_mode=payload.retrieval_mode or "hybrid",
+                llm_provider=payload.llm_provider or "gemini",
+                llm_model=payload.llm_model,
+                custom_api_key=x_llm_api_key,
+                llm_base_url=payload.llm_base_url,
+            ):
+                etype = item["type"]
+                if etype == "meta":
+                    yield _format_sse(
+                        "meta",
+                        {
+                            "session_id": session_id,
+                            "citations": [c.model_dump() for c in item["citations"]],
+                            "insufficient_evidence": item["insufficient_evidence"],
+                            "evidence_note": item["evidence_note"],
+                            "retrieval_time_ms": item["retrieval_time_ms"],
+                        },
+                    )
+                elif etype == "delta":
+                    yield _format_sse("delta", {"text": item["text"]})
+                elif etype == "done":
+                    result = item["result"]
+                    user_item = ChatHistoryItem(
+                        id=f"msg-{uuid.uuid4().hex[:10]}",
+                        role="user",
+                        content=payload.question,
+                    )
+                    assistant_item = ChatHistoryItem(
+                        id=f"msg-{uuid.uuid4().hex[:10]}",
+                        role="assistant",
+                        content=result.answer,
+                        citations=result.citations,
+                        grounded=result.grounded,
+                        insufficient_evidence=result.insufficient_evidence,
+                        telemetry=result.telemetry,
+                    )
+                    updated_history = session_store.append_chat_turns(
+                        session_id, user_item, assistant_item
+                    )
+                    chat_payload = ChatResponse(
+                        session_id=session_id,
+                        question=payload.question,
+                        answer=result.answer,
+                        grounded=result.grounded,
+                        insufficient_evidence=result.insufficient_evidence,
+                        evidence_note=result.evidence_note,
+                        citations=result.citations,
+                        telemetry=result.telemetry,
+                        history=updated_history,
+                    )
+                    yield _format_sse("done", chat_payload.model_dump())
+        except LLMError as exc:
+            yield _format_sse("error", {"status_code": exc.status_code, "detail": str(exc)})
+        except Exception:
+            logger.exception("Unhandled streaming error for session %s", session_id)
+            yield _format_sse(
+                "error",
+                {"status_code": 500, "detail": "An internal server error occurred while streaming response."},
+            )
+
+    return StreamingResponse(
+        _event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+            "X-Session-ID": session_id,
+        },
     )
 
 

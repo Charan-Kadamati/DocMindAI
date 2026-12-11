@@ -59,7 +59,7 @@ class SessionStore:
             raise ValueError("Invalid session storage path.")
         return candidate
 
-    def _persist_locked(self, ws: SessionWorkspace) -> None:
+    def _persist_locked(self, ws: SessionWorkspace, save_embeddings: bool = True) -> None:
         sdir = self._session_path(ws.session_id)
         sdir.mkdir(parents=True, exist_ok=True)
 
@@ -77,10 +77,11 @@ class SessionStore:
         state_tmp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
         state_tmp.replace(state_file)
 
-        emb_tmp = sdir / "embeddings.tmp.npy"
-        emb_file = sdir / "embeddings.npy"
-        np.save(emb_tmp, np.ascontiguousarray(ws.embeddings, dtype=np.float32), allow_pickle=False)
-        emb_tmp.replace(emb_file)
+        if save_embeddings:
+            emb_tmp = sdir / "embeddings.tmp.npy"
+            emb_file = sdir / "embeddings.npy"
+            np.save(emb_tmp, np.ascontiguousarray(ws.embeddings, dtype=np.float32), allow_pickle=False)
+            emb_tmp.replace(emb_file)
 
     def _load_from_disk_locked(self, session_id: str) -> SessionWorkspace | None:
         sdir = self._session_path(session_id)
@@ -232,7 +233,7 @@ class SessionStore:
             ws.chat_history.append(user_item)
             ws.chat_history.append(assistant_item)
             ws.last_accessed_at = time.time()
-            self._persist_locked(ws)
+            self._persist_locked(ws, save_embeddings=False)
             return list(ws.chat_history)
 
     def set_suggested_questions(self, session_id: str, questions: List[str]) -> List[str]:
@@ -241,7 +242,7 @@ class SessionStore:
             ws = self.get_or_create(session_id)
             ws.suggested_questions = list(questions)
             ws.last_accessed_at = time.time()
-            self._persist_locked(ws)
+            self._persist_locked(ws, save_embeddings=False)
             return list(ws.suggested_questions)
 
     def clear_chat_history(self, session_id: str) -> None:
@@ -250,7 +251,7 @@ class SessionStore:
             ws = self.get_or_create(session_id)
             ws.chat_history = []
             ws.last_accessed_at = time.time()
-            self._persist_locked(ws)
+            self._persist_locked(ws, save_embeddings=False)
 
     def reset_session(self, session_id: str) -> None:
         """Delete all documents, vectors, and chat history for a session."""

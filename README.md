@@ -25,6 +25,7 @@ DocuMind AI solves this by:
 - **PDF-Specific Suggested Questions**: Automatically generates tailored, answerable suggested questions from any uploaded PDF (`suggestions.py`), plus one-click loading of the bundled synthetic sample `samples/NovaSphere_AI_Engineering_Handbook.pdf`.
 - **Hybrid Search (FAISS + BM25 RRF)**: Switch between `Hybrid (BM25 + FAISS)` and `Semantic (FAISS)` retrieval, and tune `chunk_size` (`500` default), `chunk_overlap` (`100` default), and `top_k` (`5` default).
 - **Multi-Provider Model Picker & Custom API Keys (BYOK)**: Use the backend's `.env` Google Gemini key by default, or switch in the UI to **OpenAI (ChatGPT)**, **Anthropic (Claude)**, **custom Gemini keys**, or **OpenAI-compatible** endpoints (Groq, OpenRouter, Ollama) with live connection testing (`POST /api/llm/verify`). Custom keys stay in browser `sessionStorage` and are never persisted on disk.
+- **Real-Time Streaming RAG (`POST /api/chat/stream`)**: Emits retrieved citations immediately (`meta` SSE event) while streaming Markdown answer tokens live (`delta` events) with Gemini `thinking_level="minimal"` optimization and persistent `httpx` connection pooling.
 - **Grounded Synthesis & Citations**: Clickable page chips (`p. X`), verbatim excerpts in a collapsible right-side Source Panel, and color-coded similarity bands (`High`, `Moderate`, `Low`).
 - **Missing-Answer & Hallucination Guard**: Skips LLM synthesis when retrieved evidence falls below threshold and instructs the model to refuse unsupported questions.
 - **Live RAG Pipeline Inspector**: Real per-query telemetry showing measured chunk token counts, `384`-d embedding dimension, indexed vectors, cosine & BM25 scores, retrieval latency (`ms`), and LLM response time (`ms`).
@@ -69,13 +70,13 @@ flowchart LR
     end
 
     subgraph Query & Grounded Generation
-        U -->|POST /api/chat| API
+        U -->|POST /api/chat/stream SSE| API
         API --> RET[DocumentRetriever: FAISS + BM25 RRF]
         IDX --> RET
         RET -->|Insufficient evidence| ABSTAIN[Abstain: Skip LLM]
         RET -->|Grounded evidence| PB[PromptBuilder + Injection Isolation]
-        PB --> LLM[Gemini SDK / BYOK OpenAI & Claude]
-        LLM --> ANS[Markdown Answer + Citations + Telemetry]
+        PB --> LLM[Gemini Stream / BYOK OpenAI & Claude]
+        LLM --> ANS[Streaming Markdown + Citations + Telemetry]
     end
 ```
 
@@ -88,7 +89,7 @@ DocMindAI/
 ├── backend/
 │   ├── app/
 │   │   ├── api/
-│   │   │   └── routes.py           # FastAPI endpoints (/health, /api/documents/*, /api/chat, /api/llm/verify, /api/session/*)
+│   │   │   └── routes.py           # FastAPI endpoints (/health, /api/documents/*, /api/chat, /api/chat/stream, /api/llm/verify, /api/session/*)
 │   │   ├── models/
 │   │   │   └── schemas.py          # Pydantic request, response, citation & telemetry schemas
 │   │   ├── rag/
@@ -219,6 +220,7 @@ All document and chat endpoints isolate workspaces using the `X-Session-ID` UUID
 | `GET` | `/api/documents` | List caller's documents, counts, vector count, chat history & suggested questions |
 | `DELETE` | `/api/documents/{id}` | Delete a document from caller's session and rebuild the FAISS index |
 | `POST` | `/api/chat` | Hybrid/Semantic retrieval + grounded synthesis with telemetry |
+| `POST` | `/api/chat/stream` | Server-Sent Events (`meta`, `delta`, `done`, `error`) streaming RAG endpoint |
 | `POST` | `/api/llm/verify` | Verify connectivity for Gemini, OpenAI, Claude, or custom endpoints |
 | `POST` | `/api/session/clear-chat` | Clear conversation history while retaining indexed documents |
 | `POST` | `/api/session/reset` | Purge all documents, embeddings, vectors, and history for the session |
@@ -249,18 +251,21 @@ Full step-by-step details are documented in [docs/DEPLOYMENT.md](docs/DEPLOYMENT
 
 ---
 
-## Screenshots (Captured from Live Local Execution)
+## Screenshots (Dark Mode 2x Retina HD Captures)
 
-### Light Theme Workspace + Hybrid Search Inspector + Retrieved Evidence Panel
-![DocuMind AI Workspace Light](docs/screenshots/workspace-light.png)
-
-### Dark Theme Workspace + Missing-Answer Abstention
+### 1. Grounded Document Q&A Workspace + Retrieved Evidence Panel
 ![DocuMind AI Workspace Dark](docs/screenshots/workspace-dark.png)
 
-### Multi-Provider Model & Custom API Key Modal
+### 2. Live RAG Pipeline Inspector (Hybrid FAISS + BM25 Telemetry)
+![DocuMind AI Pipeline Inspector](docs/screenshots/workspace-inspector.png)
+
+### 3. Multi-Provider Model & Custom API Key Modal
 ![DocuMind AI Model Picker](docs/screenshots/model-modal.png)
 
-### Interactive "How It Works" Architecture & Telemetry Page
+### 4. Initial 3-Pane Workspace & Sample Prompts
+![DocuMind AI Workspace Empty](docs/screenshots/workspace-empty.png)
+
+### 5. Interactive "How It Works" Architecture & Telemetry Page
 ![DocuMind AI How It Works](docs/screenshots/how-it-works.png)
 
 ---
@@ -295,7 +300,6 @@ npm run build
 - Cross-encoder reranking (e.g., `ms-marco-MiniLM-L-6-v2`) over top-20 hybrid candidates before passing top-5 to the LLM.
 - Automated RAG evaluation suite (`Recall@K`, `MRR`, citation faithfulness) over golden Q&A pairs.
 - Optional OCR fallback (`pytesseract` or Gemini multimodal PDF ingestion) for scanned documents.
-- Streaming Server-Sent Events (SSE) for token-by-token responses.
 - Redis-backed session store and `pgvector` persistence for multi-instance cloud scaling.
 
 ---

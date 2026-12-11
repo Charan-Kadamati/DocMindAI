@@ -7,7 +7,7 @@ import { HeaderNav } from "@/components/header-nav";
 import { ModelSettingsModal } from "@/components/model-settings-modal";
 import { SourcePanel } from "@/components/source-panel";
 import {
-  askQuestion,
+  askQuestionStream,
   clearConversation,
   deleteDocument,
   fetchHealth,
@@ -220,8 +220,9 @@ export default function HomePage() {
     setChatError(null);
     setHighlightedChunkId(null);
 
+    const stamp = Date.now();
     const optimisticUserMsg: ChatHistoryItem = {
-      id: `pending-${Date.now()}`,
+      id: `pending-user-${stamp}`,
       role: "user",
       content: question,
       timestamp: new Date().toISOString(),
@@ -229,11 +230,47 @@ export default function HomePage() {
       grounded: true,
       insufficient_evidence: false,
     };
+    const streamingAssistantId = `streaming-assistant-${stamp}`;
+    const streamingAssistantMsg: ChatHistoryItem = {
+      id: streamingAssistantId,
+      role: "assistant",
+      content: "",
+      timestamp: new Date().toISOString(),
+      citations: [],
+      grounded: true,
+      insufficient_evidence: false,
+    };
     const previousHistory = history;
-    setHistory([...previousHistory, optimisticUserMsg]);
+    setHistory([...previousHistory, optimisticUserMsg, streamingAssistantMsg]);
 
     try {
-      const res = await askQuestion(question, topK, retrievalMode, llmConfig);
+      const res = await askQuestionStream(question, topK, retrievalMode, llmConfig, {
+        onMeta: (meta) => {
+          setActiveCitations(meta.citations);
+          setEvidenceNote(meta.evidence_note);
+          if (meta.citations.length > 0) {
+            setRightPanelOpen(true);
+          }
+          setHistory((prev) =>
+            prev.map((m) =>
+              m.id === streamingAssistantId
+                ? {
+                    ...m,
+                    citations: meta.citations,
+                    insufficient_evidence: meta.insufficient_evidence,
+                  }
+                : m
+            )
+          );
+        },
+        onDelta: (deltaText) => {
+          setHistory((prev) =>
+            prev.map((m) =>
+              m.id === streamingAssistantId ? { ...m, content: m.content + deltaText } : m
+            )
+          );
+        },
+      });
       setHistory(res.history);
       setActiveCitations(res.citations);
       setEvidenceNote(res.evidence_note);

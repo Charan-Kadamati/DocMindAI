@@ -55,8 +55,8 @@ export function ChatWorkspace({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [history.length, isAsking]);
+    bottomRef.current?.scrollIntoView({ behavior: isAsking ? "auto" : "smooth" });
+  }, [history, isAsking]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -200,6 +200,7 @@ export function ChatWorkspace({
                   );
                 }
 
+                const isStreamingMsg = msg.id.startsWith("streaming-");
                 const inspectorOpen = Boolean(openInspectors[msg.id]);
 
                 // Deduplicate quick page pills per (filename, page_number)
@@ -236,56 +237,71 @@ export function ChatWorkspace({
                     )}
 
                     <div className="text-[14.5px] leading-7 text-[var(--foreground)]">
-                      <ReactMarkdown
-                        remarkPlugins={[remarkGfm]}
-                        components={{
-                          h1: ({ children }) => (
-                            <h1 className="mt-4 mb-2 text-lg font-semibold tracking-tight">{children}</h1>
-                          ),
-                          h2: ({ children }) => (
-                            <h2 className="mt-4 mb-2 text-base font-semibold tracking-tight">{children}</h2>
-                          ),
-                          h3: ({ children }) => (
-                            <h3 className="mt-3 mb-1.5 text-sm font-semibold">{children}</h3>
-                          ),
-                          p: ({ children }) => <p className="my-2 leading-7">{children}</p>,
-                          ul: ({ children }) => (
-                            <ul className="my-2 list-disc space-y-1.5 pl-5">{children}</ul>
-                          ),
-                          ol: ({ children }) => (
-                            <ol className="my-2 list-decimal space-y-1.5 pl-5">{children}</ol>
-                          ),
-                          li: ({ children }) => <li className="leading-relaxed">{children}</li>,
-                          strong: ({ children }) => (
-                            <strong className="font-semibold text-[var(--foreground)]">{children}</strong>
-                          ),
-                          blockquote: ({ children }) => (
-                            <blockquote className="my-2 border-l-2 border-[var(--border)] pl-3 text-[var(--muted-foreground)]">
-                              {children}
-                            </blockquote>
-                          ),
-                          code: ({ children }) => (
-                            <code className="rounded bg-[var(--surface-muted)] px-1.5 py-0.5 font-mono text-[12px]">
-                              {children}
-                            </code>
-                          ),
-                          table: ({ children }) => (
-                            <div className="my-3 overflow-x-auto rounded-md border border-[var(--border)]">
-                              <table className="w-full border-collapse text-left text-xs">{children}</table>
-                            </div>
-                          ),
-                          th: ({ children }) => (
-                            <th className="border-b border-[var(--border)] bg-[var(--surface)] px-3 py-2 font-medium">
-                              {children}
-                            </th>
-                          ),
-                          td: ({ children }) => (
-                            <td className="border-b border-[var(--border)] px-3 py-2">{children}</td>
-                          ),
-                        }}
-                      >
-                        {msg.content}
-                      </ReactMarkdown>
+                      {isStreamingMsg && !msg.content ? (
+                        <div className="flex items-center gap-2 py-1 text-xs text-[var(--muted-foreground)]">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          Searching documents and streaming answer...
+                        </div>
+                      ) : (
+                        <>
+                          <ReactMarkdown
+                            remarkPlugins={[remarkGfm]}
+                            components={{
+                              h1: ({ children }) => (
+                                <h1 className="mt-4 mb-2 text-lg font-semibold tracking-tight">{children}</h1>
+                              ),
+                              h2: ({ children }) => (
+                                <h2 className="mt-4 mb-2 text-base font-semibold tracking-tight">{children}</h2>
+                              ),
+                              h3: ({ children }) => (
+                                <h3 className="mt-3 mb-1.5 text-sm font-semibold">{children}</h3>
+                              ),
+                              p: ({ children }) => <p className="my-2 leading-7">{children}</p>,
+                              ul: ({ children }) => (
+                                <ul className="my-2 list-disc space-y-1.5 pl-5">{children}</ul>
+                              ),
+                              ol: ({ children }) => (
+                                <ol className="my-2 list-decimal space-y-1.5 pl-5">{children}</ol>
+                              ),
+                              li: ({ children }) => <li className="leading-relaxed">{children}</li>,
+                              strong: ({ children }) => (
+                                <strong className="font-semibold text-[var(--foreground)]">{children}</strong>
+                              ),
+                              blockquote: ({ children }) => (
+                                <blockquote className="my-2 border-l-2 border-[var(--border)] pl-3 text-[var(--muted-foreground)]">
+                                  {children}
+                                </blockquote>
+                              ),
+                              code: ({ children }) => (
+                                <code className="rounded bg-[var(--surface-muted)] px-1.5 py-0.5 font-mono text-[12px]">
+                                  {children}
+                                </code>
+                              ),
+                              table: ({ children }) => (
+                                <div className="my-3 overflow-x-auto rounded-md border border-[var(--border)]">
+                                  <table className="w-full border-collapse text-left text-xs">{children}</table>
+                                </div>
+                              ),
+                              th: ({ children }) => (
+                                <th className="border-b border-[var(--border)] bg-[var(--surface)] px-3 py-2 font-medium">
+                                  {children}
+                                </th>
+                              ),
+                              td: ({ children }) => (
+                                <td className="border-b border-[var(--border)] px-3 py-2">{children}</td>
+                              ),
+                            }}
+                          >
+                            {msg.content}
+                          </ReactMarkdown>
+                          {isStreamingMsg && (
+                            <span
+                              aria-hidden="true"
+                              className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-xs bg-[var(--muted-foreground)] align-text-bottom"
+                            />
+                          )}
+                        </>
+                      )}
                     </div>
 
                     {/* Minimal clickable page references */}
@@ -312,63 +328,65 @@ export function ChatWorkspace({
                     )}
 
                     {/* Quiet editorial actions row */}
-                    <div className="flex flex-wrap items-center gap-4 pt-0.5 text-xs text-[var(--muted-foreground)]">
-                      {!msg.insufficient_evidence && (
-                        <span className="inline-flex items-center gap-1.5">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                          Grounded
-                        </span>
-                      )}
+                    {!isStreamingMsg && (
+                      <div className="flex flex-wrap items-center gap-4 pt-0.5 text-xs text-[var(--muted-foreground)]">
+                        {!msg.insufficient_evidence && (
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                            Grounded
+                          </span>
+                        )}
 
-                      {msg.citations.length > 0 && (
+                        {msg.citations.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onSelectCitations(
+                                msg.citations,
+                                `Showing ${msg.citations.length} retrieved excerpt(s) for this answer.`
+                              )
+                            }
+                            className="inline-flex items-center gap-1 hover:text-[var(--foreground)] cursor-pointer"
+                          >
+                            <FileSearch className="h-3.5 w-3.5" />
+                            {msg.citations.length} sources
+                          </button>
+                        )}
+
+                        {msg.telemetry && (
+                          <button
+                            type="button"
+                            onClick={() => toggleInspector(msg.id)}
+                            aria-expanded={inspectorOpen}
+                            aria-label="RAG Pipeline Inspector"
+                            className="inline-flex items-center gap-1 font-mono text-[11px] hover:text-[var(--foreground)] cursor-pointer"
+                          >
+                            <Activity className="h-3.5 w-3.5" />
+                            {inspectorOpen ? "Hide pipeline" : "Pipeline"} &middot;{" "}
+                            {msg.telemetry.retrieval_time_ms}ms / {msg.telemetry.llm_time_ms}ms
+                          </button>
+                        )}
+
                         <button
                           type="button"
-                          onClick={() =>
-                            onSelectCitations(
-                              msg.citations,
-                              `Showing ${msg.citations.length} retrieved excerpt(s) for this answer.`
-                            )
-                          }
+                          onClick={() => void handleCopy(msg.id, msg.content)}
+                          aria-label="Copy answer"
                           className="inline-flex items-center gap-1 hover:text-[var(--foreground)] cursor-pointer"
                         >
-                          <FileSearch className="h-3.5 w-3.5" />
-                          {msg.citations.length} sources
+                          {copiedId === msg.id ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-emerald-500" />
+                              Copied
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" />
+                              Copy
+                            </>
+                          )}
                         </button>
-                      )}
-
-                      {msg.telemetry && (
-                        <button
-                          type="button"
-                          onClick={() => toggleInspector(msg.id)}
-                          aria-expanded={inspectorOpen}
-                          aria-label="RAG Pipeline Inspector"
-                          className="inline-flex items-center gap-1 font-mono text-[11px] hover:text-[var(--foreground)] cursor-pointer"
-                        >
-                          <Activity className="h-3.5 w-3.5" />
-                          {inspectorOpen ? "Hide pipeline" : "Pipeline"} &middot;{" "}
-                          {msg.telemetry.retrieval_time_ms}ms / {msg.telemetry.llm_time_ms}ms
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => void handleCopy(msg.id, msg.content)}
-                        aria-label="Copy answer"
-                        className="inline-flex items-center gap-1 hover:text-[var(--foreground)] cursor-pointer"
-                      >
-                        {copiedId === msg.id ? (
-                          <>
-                            <Check className="h-3.5 w-3.5 text-emerald-500" />
-                            Copied
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3.5 w-3.5" />
-                            Copy
-                          </>
-                        )}
-                      </button>
-                    </div>
+                      </div>
+                    )}
 
                     {msg.telemetry && inspectorOpen && (
                       <PipelineInspector telemetry={msg.telemetry} />
@@ -377,7 +395,7 @@ export function ChatWorkspace({
                 );
               })}
 
-              {isAsking && (
+              {isAsking && !history.some((m) => m.id.startsWith("streaming-")) && (
                 <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   Searching documents and generating grounded answer...

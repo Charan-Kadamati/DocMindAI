@@ -362,3 +362,76 @@ def test_custom_pdf_upload_generates_relevant_suggested_questions(tmp_path: Path
     deleted = client_nokey.delete(f"/api/documents/{doc_id}", headers={"X-Session-ID": sid2})
     assert deleted.status_code == 200
     assert deleted.json()["suggested_questions"] == []
+
+
+def _parse_sse_events(raw_body: str) -> list[tuple[str, dict]]:
+    import json
+
+    events: list[tuple[str, dict]] = []
+    for block in raw_body.strip().split("\n\n"):
+        if not block.strip():
+            continue
+        event_name = "message"
+        data_lines: list[str] = []
+        for line in block.splitlines():
+            if line.startswith("event:"):
+                event_name = line[6:].strip()
+            elif line.startswith("data:"):
+                data_lines.append(line[5:].strip())
+        if data_lines:
+            events.append((event_name, json.loads("\n".join(data_lines))))
+    return events
+
+
+def test_chat_stream_sse_and_gemini_thinking_config(tmp_path: Path, shared_embedding_service):
+    from backend.app.rag.llm_client import _build_gemini_config
+
+    cfg_v3 = _build_gemini_config("gemini-3.5-flash-lite", "sys", 0.2, 1200)
+    assert cfg_v3.thinking_config is not None
+    assert str(cfg_v3.thinking_config.thinking_level).lower().endswith("minimal")
+
+    cfg_v25 = _build_gemini_config("gemini-2.5-flash", "sys", 0.2, 1200)
+    assert cfg_v25.thinking_config is not None
+    assert cfg_v25.thinking_config.thinking_budget == 0
+
+    client, _ = make_test_client(tmp_path, shared_embedding_service, llm_mode="ok")
+    sid = str(uuid.uuid4())
+    client.post("/api/documents/sample", headers={"X-Session-ID": sid})
+
+    stream_res = client.post(
+        "/api/chat/stream",
+        headers={"X-Session-ID": sid},
+        json={"question": "What are NovaSphere's production SLAs?"},
+    )
+    assert stream_res.status_code == 200
+    assert "text/event-stream" in stream_res.headers.get("content-type", "")
+    parsed = _parse_sse_events(stream_res.text)
+    event_names = [name for name, _ in parsed]
+    assert event_names == ["meta", "delta", "done"]
+    assert len(parsed[0][1]["citations"]) >= 1
+    assert "99.95%" in parsed[1][1]["text"]
+    assert len(parsed[2][1]["history"]) == 2
+
+    # Insufficient evidence fast path over SSE should return meta + done cleanly with no LLM call
+    oos_res = client.post(
+        "/api/chat/stream",
+        headers={"X-Session-ID": sid},
+        json={"question": "How do you bake chocolate chip cookies?"},
+    )
+    assert oos_res.status_code == 200
+    oos_events = _parse_sse_events(oos_res.text)
+    assert [name for name, _ in oos_events] == ["meta", "done"]
+    assert oos_events[1][1]["insufficient_evidence"] is True
+
+    # LLM errors must emit explicit error event, never fake answers
+    err_client, _ = make_test_client(tmp_path / "err", shared_embedding_service, llm_mode="quota")
+    sid_err = str(uuid.uuid4())
+    err_client.post("/api/documents/sample", headers={"X-Session-ID": sid_err})
+    err_res = err_client.post(
+        "/api/chat/stream",
+        headers={"X-Session-ID": sid_err},
+        json={"question": "What are NovaSphere's production SLAs?"},
+    )
+    err_events = _parse_sse_events(err_res.text)
+    assert err_events[-1][0] == "error"
+    assert err_events[-1][1]["status_code"] == 429

@@ -6,7 +6,7 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass
-from typing import List, Sequence
+from typing import Any, Iterator, List, Sequence
 
 import numpy as np
 
@@ -114,23 +114,20 @@ class RAGPipeline:
         )
         return IngestedDocumentData(document=doc_record, chunks=chunks, embeddings=vectors)
 
-    def answer_question(
+    def _prepare_retrieval(
         self,
         question: str,
         vector_store: FaissVectorStore,
         chunks: Sequence[ChunkRecord],
         documents: Sequence[DocumentRecord],
-        history: Sequence[ChatHistoryItem] | None = None,
-        top_k: int | None = None,
-        min_similarity_threshold: float | None = None,
-        retrieval_mode: str = "hybrid",
-        llm_provider: str = "gemini",
-        llm_model: str | None = None,
-        custom_api_key: str | None = None,
-        llm_base_url: str | None = None,
-    ) -> RAGAnswerResult:
-        """Retrieve relevant chunks and generate a grounded answer via the selected LLM provider."""
-        t_start = time.perf_counter()
+        top_k: int | None,
+        min_similarity_threshold: float | None,
+        retrieval_mode: str,
+        llm_provider: str,
+        llm_model: str | None,
+        t_start: float,
+    ) -> tuple[Any, List[CitationItem], RetrievalConfig, List[int], float, float, RAGAnswerResult | None]:
+        """Execute retrieval and build citations/fast-path result if index empty or below threshold."""
         effective_top_k = top_k if top_k is not None else self.default_top_k
         effective_threshold = (
             min_similarity_threshold
@@ -138,7 +135,6 @@ class RAGPipeline:
             else self.min_similarity_threshold
         )
 
-        # Compute actual session chunk statistics for pipeline inspector
         chunk_sizes = [c.token_count for c in chunks]
         avg_tokens = round(sum(chunk_sizes) / len(chunk_sizes), 1) if chunk_sizes else 0.0
         doc_chunk_size = documents[-1].chunk_size if documents else self.default_chunk_size
@@ -183,7 +179,7 @@ class RAGPipeline:
             for rc in retrieval.chunks
         ]
 
-        # If there are no documents indexed at all, return deterministic guidance without calling LLM
+        fast_result: RAGAnswerResult | None = None
         if not chunks or vector_store.total_vectors == 0:
             total_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
             telemetry = PipelineTelemetry(
@@ -198,7 +194,7 @@ class RAGPipeline:
                 llm_time_ms=0.0,
                 total_time_ms=total_ms,
             )
-            return RAGAnswerResult(
+            fast_result = RAGAnswerResult(
                 answer=(
                     "No PDF documents are currently indexed in your session. "
                     "Please upload a PDF or click **Load Sample Document** to start asking questions."
@@ -209,9 +205,7 @@ class RAGPipeline:
                 citations=[],
                 telemetry=telemetry,
             )
-
-        # If similarity is below minimum threshold, refuse cleanly WITHOUT hallucinating
-        if retrieval.insufficient_evidence:
+        elif retrieval.insufficient_evidence:
             total_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
             telemetry = PipelineTelemetry(
                 chunk_sizes=chunk_sizes,
@@ -225,7 +219,7 @@ class RAGPipeline:
                 llm_time_ms=0.0,
                 total_time_ms=total_ms,
             )
-            return RAGAnswerResult(
+            fast_result = RAGAnswerResult(
                 answer=(
                     "The uploaded documents do not contain enough relevant information to answer this question "
                     f"(highest cosine similarity was `{retrieval.top_score:.3f}`, below the grounding threshold "
@@ -241,25 +235,22 @@ class RAGPipeline:
                 telemetry=telemetry,
             )
 
-        # Otherwise build grounded prompt and call Gemini API
-        system_instruction = build_system_instruction()
-        prompt = build_grounded_prompt(
-            question=question,
-            retrieved_chunks=retrieval.chunks,
-            history=history,
-            max_history_turns=self.max_history_turns,
-        )
-        llm_result = self.llm_client.generate_answer(
-            system_instruction=system_instruction,
-            prompt=prompt,
-            provider=llm_provider,
-            model_override=effective_model,
-            custom_api_key=custom_api_key,
-            base_url=llm_base_url,
-        )
+        return retrieval, citations, retrieval_config, chunk_sizes, avg_tokens, effective_threshold, fast_result
 
-        # Also inspect if Gemini itself reported insufficient information
-        lower_ans = llm_result.text.lower()
+    def _build_final_result(
+        self,
+        llm_text: str,
+        llm_time_ms: float,
+        retrieval: Any,
+        citations: List[CitationItem],
+        retrieval_config: RetrievalConfig,
+        chunk_sizes: List[int],
+        avg_tokens: float,
+        vector_store: FaissVectorStore,
+        retrieval_mode: str,
+        t_start: float,
+    ) -> RAGAnswerResult:
+        lower_ans = llm_text.lower()
         model_abstained = (
             "do not contain enough information" in lower_ans
             or "not mentioned in the uploaded documents" in lower_ans
@@ -276,7 +267,7 @@ class RAGPipeline:
             retrieved_chunks=retrieval.chunks,
             similarity_scores=[rc.similarity_score for rc in retrieval.chunks],
             retrieval_time_ms=retrieval.retrieval_time_ms,
-            llm_time_ms=llm_result.llm_time_ms,
+            llm_time_ms=llm_time_ms,
             total_time_ms=total_ms,
         )
 
@@ -294,10 +285,161 @@ class RAGPipeline:
             )
 
         return RAGAnswerResult(
-            answer=llm_result.text,
+            answer=llm_text,
             grounded=not model_abstained,
             insufficient_evidence=model_abstained,
             evidence_note=evidence_note,
             citations=citations,
             telemetry=telemetry,
         )
+
+    def answer_question(
+        self,
+        question: str,
+        vector_store: FaissVectorStore,
+        chunks: Sequence[ChunkRecord],
+        documents: Sequence[DocumentRecord],
+        history: Sequence[ChatHistoryItem] | None = None,
+        top_k: int | None = None,
+        min_similarity_threshold: float | None = None,
+        retrieval_mode: str = "hybrid",
+        llm_provider: str = "gemini",
+        llm_model: str | None = None,
+        custom_api_key: str | None = None,
+        llm_base_url: str | None = None,
+    ) -> RAGAnswerResult:
+        """Retrieve relevant chunks and generate a grounded answer via the selected LLM provider."""
+        t_start = time.perf_counter()
+        retrieval, citations, retrieval_config, chunk_sizes, avg_tokens, _, fast_result = self._prepare_retrieval(
+            question=question,
+            vector_store=vector_store,
+            chunks=chunks,
+            documents=documents,
+            top_k=top_k,
+            min_similarity_threshold=min_similarity_threshold,
+            retrieval_mode=retrieval_mode,
+            llm_provider=llm_provider,
+            llm_model=llm_model,
+            t_start=t_start,
+        )
+        if fast_result is not None:
+            return fast_result
+
+        system_instruction = build_system_instruction()
+        prompt = build_grounded_prompt(
+            question=question,
+            retrieved_chunks=retrieval.chunks,
+            history=history,
+            max_history_turns=self.max_history_turns,
+        )
+        llm_result = self.llm_client.generate_answer(
+            system_instruction=system_instruction,
+            prompt=prompt,
+            provider=llm_provider,
+            model_override=retrieval_config.llm_model,
+            custom_api_key=custom_api_key,
+            base_url=llm_base_url,
+        )
+        return self._build_final_result(
+            llm_text=llm_result.text,
+            llm_time_ms=llm_result.llm_time_ms,
+            retrieval=retrieval,
+            citations=citations,
+            retrieval_config=retrieval_config,
+            chunk_sizes=chunk_sizes,
+            avg_tokens=avg_tokens,
+            vector_store=vector_store,
+            retrieval_mode=retrieval_mode,
+            t_start=t_start,
+        )
+
+    def stream_question(
+        self,
+        question: str,
+        vector_store: FaissVectorStore,
+        chunks: Sequence[ChunkRecord],
+        documents: Sequence[DocumentRecord],
+        history: Sequence[ChatHistoryItem] | None = None,
+        top_k: int | None = None,
+        min_similarity_threshold: float | None = None,
+        retrieval_mode: str = "hybrid",
+        llm_provider: str = "gemini",
+        llm_model: str | None = None,
+        custom_api_key: str | None = None,
+        llm_base_url: str | None = None,
+    ) -> Iterator[dict[str, Any]]:
+        """Yield immediate retrieval metadata followed by streaming answer deltas and final result."""
+        t_start = time.perf_counter()
+        retrieval, citations, retrieval_config, chunk_sizes, avg_tokens, _, fast_result = self._prepare_retrieval(
+            question=question,
+            vector_store=vector_store,
+            chunks=chunks,
+            documents=documents,
+            top_k=top_k,
+            min_similarity_threshold=min_similarity_threshold,
+            retrieval_mode=retrieval_mode,
+            llm_provider=llm_provider,
+            llm_model=llm_model,
+            t_start=t_start,
+        )
+        if fast_result is not None:
+            yield {
+                "type": "meta",
+                "citations": fast_result.citations,
+                "insufficient_evidence": fast_result.insufficient_evidence,
+                "evidence_note": fast_result.evidence_note,
+                "retrieval_time_ms": fast_result.telemetry.retrieval_time_ms,
+            }
+            yield {"type": "done", "result": fast_result}
+            return
+
+        prelim_note = (
+            f"BM25 exact keyword match boosted retrieval alongside semantic search "
+            f"(cosine {retrieval.top_score:.3f}, BM25 {retrieval.top_bm25_score:.2f})."
+            if retrieval.lexical_rescue_triggered
+            else f"Retrieved {len(retrieval.chunks)} {retrieval_mode} chunk(s) (top cosine {retrieval.top_score:.3f})."
+        )
+        yield {
+            "type": "meta",
+            "citations": citations,
+            "insufficient_evidence": False,
+            "evidence_note": prelim_note,
+            "retrieval_time_ms": retrieval.retrieval_time_ms,
+        }
+
+        system_instruction = build_system_instruction()
+        prompt = build_grounded_prompt(
+            question=question,
+            retrieved_chunks=retrieval.chunks,
+            history=history,
+            max_history_turns=self.max_history_turns,
+        )
+
+        final_llm_result = None
+        for piece, done_res in self.llm_client.stream_answer(
+            system_instruction=system_instruction,
+            prompt=prompt,
+            provider=llm_provider,
+            model_override=retrieval_config.llm_model,
+            custom_api_key=custom_api_key,
+            base_url=llm_base_url,
+        ):
+            if piece:
+                yield {"type": "delta", "text": piece}
+            if done_res is not None:
+                final_llm_result = done_res
+
+        assert final_llm_result is not None
+        final_result = self._build_final_result(
+            llm_text=final_llm_result.text,
+            llm_time_ms=final_llm_result.llm_time_ms,
+            retrieval=retrieval,
+            citations=citations,
+            retrieval_config=retrieval_config,
+            chunk_sizes=chunk_sizes,
+            avg_tokens=avg_tokens,
+            vector_store=vector_store,
+            retrieval_mode=retrieval_mode,
+            t_start=t_start,
+        )
+        yield {"type": "done", "result": final_result}
