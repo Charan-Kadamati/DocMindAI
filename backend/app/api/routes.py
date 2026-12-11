@@ -1,0 +1,520 @@
+"""FastAPI endpoints for DocuMind AI."""
+
+from __future__ import annotations
+
+import logging
+import time
+import uuid
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, Response, UploadFile, status
+
+from backend.app.config import Settings
+from backend.app.models.schemas import (
+    ChatHistoryItem,
+    ChatRequest,
+    ChatResponse,
+    DeleteDocumentResponse,
+    DocumentListResponse,
+    DocumentRecord,
+    HealthResponse,
+    SampleMetadataResponse,
+    SessionResetResponse,
+    SuggestionsRefreshResponse,
+    UploadResponse,
+    VerifyLLMRequest,
+    VerifyLLMResponse,
+)
+from backend.app.rag.llm_client import LLMError
+from backend.app.rag.pdf_processor import PDFValidationError
+from backend.app.rag.pipeline import RAGPipeline
+from backend.app.rag.suggestions import SAMPLE_SUGGESTED_QUESTIONS, generate_suggested_questions
+from backend.app.services.security import SlidingWindowRateLimiter, get_client_rate_key, resolve_session_id
+from backend.app.services.session_store import SessionStore, SessionWorkspace
+
+logger = logging.getLogger("documind.api")
+
+
+def get_app_dependencies(request: Request) -> tuple[Settings, SessionStore, RAGPipeline, SlidingWindowRateLimiter]:
+    state = request.app.state
+    return state.settings, state.session_store, state.pipeline, state.rate_limiter
+
+
+def _session_stats(ws: SessionWorkspace) -> tuple[int, int, int]:
+    total_docs = len(ws.documents)
+    total_pages = sum(doc.page_count for doc in ws.documents)
+    total_chunks = len(ws.chunks)
+    return total_docs, total_pages, total_chunks
+
+
+def _resolve_chunk_params(
+    chunk_size: Optional[int],
+    chunk_overlap: Optional[int],
+    settings: Settings,
+) -> tuple[int, int]:
+    """Resolve and validate chunk_size and chunk_overlap against configured defaults."""
+    eff_size = chunk_size if chunk_size is not None else settings.default_chunk_size
+    eff_overlap = chunk_overlap if chunk_overlap is not None else settings.default_chunk_overlap
+    if eff_size < 50 or eff_size > 2000:
+        raise HTTPException(
+            status_code=422,
+            detail="chunk_size must be between 50 and 2000 tokens.",
+        )
+    if eff_overlap < 0 or eff_overlap >= eff_size:
+        raise HTTPException(
+            status_code=422,
+            detail="chunk_overlap must be >= 0 and strictly less than chunk_size.",
+        )
+    return eff_size, eff_overlap
+
+
+router = APIRouter()
+
+
+@router.get("/health", response_model=HealthResponse, tags=["System"])
+def health_check(request: Request) -> HealthResponse:
+    settings: Settings = request.app.state.settings
+    session_store: SessionStore = request.app.state.session_store
+    pipeline: RAGPipeline = request.app.state.pipeline
+
+    return HealthResponse(
+        status="ok",
+        service=settings.app_name,
+        version=settings.app_version,
+        embedding_model=settings.embedding_model,
+        embedding_loaded=pipeline.embedding_service.is_loaded,
+        llm_model=settings.gemini_model,
+        gemini_configured=pipeline.llm_client.is_configured,
+        active_sessions=session_store.active_session_count(),
+    )
+
+
+@router.get("/api/sample", response_model=SampleMetadataResponse, tags=["Documents"])
+def get_sample_metadata(request: Request) -> SampleMetadataResponse:
+    settings: Settings = request.app.state.settings
+    return SampleMetadataResponse(
+        filename=settings.sample_pdf_path.name,
+        available=settings.sample_pdf_path.exists(),
+        suggested_questions=SAMPLE_SUGGESTED_QUESTIONS,
+    )
+
+
+@router.post(
+    "/api/documents/upload",
+    response_model=UploadResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["Documents"],
+)
+async def upload_documents(
+    request: Request,
+    response: Response,
+    files: List[UploadFile] = File(...),
+    chunk_size: Optional[int] = Form(default=None),
+    chunk_overlap: Optional[int] = Form(default=None),
+    llm_provider: Optional[str] = Form(default="gemini"),
+    llm_model: Optional[str] = Form(default=None),
+    llm_base_url: Optional[str] = Form(default=None),
+    x_session_id: Optional[str] = Header(default=None, alias="X-Session-ID"),
+    x_llm_api_key: Optional[str] = Header(default=None, alias="X-LLM-API-Key"),
+    deps=Depends(get_app_dependencies),
+) -> UploadResponse:
+    settings, session_store, pipeline, rate_limiter = deps
+    session_id = resolve_session_id(x_session_id)
+    response.headers["X-Session-ID"] = session_id
+    rate_limiter.check(get_client_rate_key(request, session_id))
+
+    if not files:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="At least one PDF file is required.")
+
+    if len(files) > settings.max_files_per_upload:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"You can upload at most {settings.max_files_per_upload} PDF files per request.",
+        )
+
+    eff_chunk_size, eff_chunk_overlap = _resolve_chunk_params(chunk_size, chunk_overlap, settings)
+
+    t0 = time.perf_counter()
+    ws = session_store.get_or_create(session_id)
+
+    # Validate and process all files before mutating session state so batch uploads are atomic
+    staged_ingests = []
+    warnings: list[str] = []
+
+    for upload in files:
+        raw_bytes = await upload.read()
+        try:
+            ingested = pipeline.ingest_pdf(
+                raw_bytes=raw_bytes,
+                filename=upload.filename or "document.pdf",
+                chunk_size=eff_chunk_size,
+                chunk_overlap=eff_chunk_overlap,
+                is_sample=False,
+            )
+            staged_ingests.append(ingested)
+        except PDFValidationError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    if len(ws.documents) + len(staged_ingests) > settings.max_docs_per_session:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Uploading {len(staged_ingests)} file(s) would exceed the session limit of "
+                f"{settings.max_docs_per_session} documents."
+            ),
+        )
+
+    staged_chunks = sum(len(item.chunks) for item in staged_ingests)
+    if len(ws.chunks) + staged_chunks > settings.max_chunks_per_session:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Upload exceeds the session limit of {settings.max_chunks_per_session} chunks. "
+                "Increase chunk size or remove older documents."
+            ),
+        )
+
+    uploaded_docs: list[DocumentRecord] = []
+    for ingested in staged_ingests:
+        ws = session_store.add_document_data(
+            session_id=session_id,
+            document=ingested.document,
+            chunks=ingested.chunks,
+            embeddings=ingested.embeddings,
+        )
+        uploaded_docs.append(ingested.document)
+        flagged_count = sum(1 for c in ingested.chunks if c.injection_flagged)
+        if flagged_count > 0:
+            warnings.append(
+                f"'{ingested.document.filename}' contained {flagged_count} chunk(s) with "
+                "instruction-like text; isolated inside untrusted data boundaries."
+            )
+
+    suggested_questions = generate_suggested_questions(
+        chunks=ws.chunks,
+        documents=ws.documents,
+        llm_client=pipeline.llm_client,
+        llm_provider=(llm_provider or "gemini").strip().lower(),
+        llm_model=llm_model,
+        custom_api_key=x_llm_api_key,
+        llm_base_url=llm_base_url,
+    )
+    session_store.set_suggested_questions(session_id, suggested_questions)
+
+    total_docs, total_pages, total_chunks = _session_stats(ws)
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
+    return UploadResponse(
+        session_id=session_id,
+        uploaded_documents=uploaded_docs,
+        total_documents=total_docs,
+        total_pages=total_pages,
+        total_chunks=total_chunks,
+        processing_time_ms=elapsed_ms,
+        warnings=warnings,
+        suggested_questions=suggested_questions,
+    )
+
+
+@router.post(
+    "/api/documents/sample",
+    response_model=UploadResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["Documents"],
+)
+def load_sample_document(
+    request: Request,
+    response: Response,
+    chunk_size: Optional[int] = None,
+    chunk_overlap: Optional[int] = None,
+    x_session_id: Optional[str] = Header(default=None, alias="X-Session-ID"),
+    deps=Depends(get_app_dependencies),
+) -> UploadResponse:
+    settings, session_store, pipeline, rate_limiter = deps
+    session_id = resolve_session_id(x_session_id)
+    response.headers["X-Session-ID"] = session_id
+    rate_limiter.check(get_client_rate_key(request, session_id))
+
+    sample_path = settings.sample_pdf_path
+    if not sample_path.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Bundled sample PDF was not found on the server.",
+        )
+
+    eff_chunk_size, eff_chunk_overlap = _resolve_chunk_params(chunk_size, chunk_overlap, settings)
+
+    ws = session_store.get_or_create(session_id)
+    # Replace existing sample document if re-loaded with updated chunk settings
+    existing_sample = next((d for d in ws.documents if d.is_sample), None)
+    if existing_sample is not None:
+        session_store.delete_document(session_id, existing_sample.document_id)
+
+    t0 = time.perf_counter()
+    raw_bytes = sample_path.read_bytes()
+    ingested = pipeline.ingest_pdf(
+        raw_bytes=raw_bytes,
+        filename=sample_path.name,
+        chunk_size=eff_chunk_size,
+        chunk_overlap=eff_chunk_overlap,
+        is_sample=True,
+    )
+    ws = session_store.add_document_data(
+        session_id=session_id,
+        document=ingested.document,
+        chunks=ingested.chunks,
+        embeddings=ingested.embeddings,
+    )
+    suggested_questions = generate_suggested_questions(
+        chunks=ws.chunks,
+        documents=ws.documents,
+        llm_client=pipeline.llm_client,
+    )
+    session_store.set_suggested_questions(session_id, suggested_questions)
+
+    total_docs, total_pages, total_chunks = _session_stats(ws)
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
+    return UploadResponse(
+        session_id=session_id,
+        uploaded_documents=[ingested.document],
+        total_documents=total_docs,
+        total_pages=total_pages,
+        total_chunks=total_chunks,
+        processing_time_ms=elapsed_ms,
+        warnings=[],
+        suggested_questions=suggested_questions,
+    )
+
+
+@router.post(
+    "/api/documents/suggestions",
+    response_model=SuggestionsRefreshResponse,
+    tags=["Documents"],
+)
+def refresh_document_suggestions(
+    payload: VerifyLLMRequest,
+    request: Request,
+    response: Response,
+    x_session_id: Optional[str] = Header(default=None, alias="X-Session-ID"),
+    x_llm_api_key: Optional[str] = Header(default=None, alias="X-LLM-API-Key"),
+    deps=Depends(get_app_dependencies),
+) -> SuggestionsRefreshResponse:
+    _, session_store, pipeline, rate_limiter = deps
+    session_id = resolve_session_id(x_session_id)
+    response.headers["X-Session-ID"] = session_id
+    rate_limiter.check(get_client_rate_key(request, session_id))
+
+    ws = session_store.get_or_create(session_id)
+    questions = generate_suggested_questions(
+        chunks=ws.chunks,
+        documents=ws.documents,
+        llm_client=pipeline.llm_client,
+        llm_provider=payload.llm_provider,
+        llm_model=payload.llm_model,
+        custom_api_key=x_llm_api_key,
+        llm_base_url=payload.llm_base_url,
+    )
+    session_store.set_suggested_questions(session_id, questions)
+    return SuggestionsRefreshResponse(session_id=session_id, suggested_questions=questions)
+
+
+@router.get("/api/documents", response_model=DocumentListResponse, tags=["Documents"])
+def list_documents(
+    response: Response,
+    x_session_id: Optional[str] = Header(default=None, alias="X-Session-ID"),
+    deps=Depends(get_app_dependencies),
+) -> DocumentListResponse:
+    settings, session_store, pipeline, _ = deps
+    session_id = resolve_session_id(x_session_id)
+    response.headers["X-Session-ID"] = session_id
+
+    ws = session_store.get_or_create(session_id)
+    total_docs, total_pages, total_chunks = _session_stats(ws)
+
+    return DocumentListResponse(
+        session_id=session_id,
+        documents=ws.documents,
+        total_documents=total_docs,
+        total_pages=total_pages,
+        total_chunks=total_chunks,
+        embedding_dimensions=ws.vector_store.dimension,
+        indexed_vectors=ws.vector_store.total_vectors,
+        chat_history=ws.chat_history,
+        suggested_questions=ws.suggested_questions,
+    )
+
+
+@router.delete("/api/documents/{document_id}", response_model=DeleteDocumentResponse, tags=["Documents"])
+def delete_document(
+    document_id: str,
+    response: Response,
+    x_session_id: Optional[str] = Header(default=None, alias="X-Session-ID"),
+    deps=Depends(get_app_dependencies),
+) -> DeleteDocumentResponse:
+    _, session_store, pipeline, _ = deps
+    session_id = resolve_session_id(x_session_id)
+    response.headers["X-Session-ID"] = session_id
+
+    deleted_doc, ws = session_store.delete_document(session_id, document_id)
+    if deleted_doc is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Document '{document_id}' was not found in your session.",
+        )
+
+    remaining_suggestions = generate_suggested_questions(
+        chunks=ws.chunks,
+        documents=ws.documents,
+        llm_client=pipeline.llm_client,
+    )
+    session_store.set_suggested_questions(session_id, remaining_suggestions)
+
+    total_docs, total_pages, total_chunks = _session_stats(ws)
+    return DeleteDocumentResponse(
+        session_id=session_id,
+        deleted_document_id=deleted_doc.document_id,
+        deleted_filename=deleted_doc.filename,
+        total_documents=total_docs,
+        total_pages=total_pages,
+        total_chunks=total_chunks,
+        indexed_vectors=ws.vector_store.total_vectors,
+        suggested_questions=remaining_suggestions,
+    )
+
+
+@router.post("/api/chat", response_model=ChatResponse, tags=["Chat"])
+def chat_with_documents(
+    payload: ChatRequest,
+    request: Request,
+    response: Response,
+    x_session_id: Optional[str] = Header(default=None, alias="X-Session-ID"),
+    x_llm_api_key: Optional[str] = Header(default=None, alias="X-LLM-API-Key"),
+    deps=Depends(get_app_dependencies),
+) -> ChatResponse:
+    _, session_store, pipeline, rate_limiter = deps
+    session_id = resolve_session_id(x_session_id)
+    response.headers["X-Session-ID"] = session_id
+    rate_limiter.check(get_client_rate_key(request, session_id))
+
+    ws = session_store.get_or_create(session_id)
+
+    try:
+        result = pipeline.answer_question(
+            question=payload.question,
+            vector_store=ws.vector_store,
+            chunks=ws.chunks,
+            documents=ws.documents,
+            history=ws.chat_history,
+            top_k=payload.top_k,
+            min_similarity_threshold=payload.min_similarity_threshold,
+            retrieval_mode=payload.retrieval_mode or "hybrid",
+            llm_provider=payload.llm_provider or "gemini",
+            llm_model=payload.llm_model,
+            custom_api_key=x_llm_api_key,
+            llm_base_url=payload.llm_base_url,
+        )
+    except LLMError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+    user_item = ChatHistoryItem(
+        id=f"msg-{uuid.uuid4().hex[:10]}",
+        role="user",
+        content=payload.question,
+    )
+    assistant_item = ChatHistoryItem(
+        id=f"msg-{uuid.uuid4().hex[:10]}",
+        role="assistant",
+        content=result.answer,
+        citations=result.citations,
+        grounded=result.grounded,
+        insufficient_evidence=result.insufficient_evidence,
+        telemetry=result.telemetry,
+    )
+    updated_history = session_store.append_chat_turns(session_id, user_item, assistant_item)
+
+    return ChatResponse(
+        session_id=session_id,
+        question=payload.question,
+        answer=result.answer,
+        grounded=result.grounded,
+        insufficient_evidence=result.insufficient_evidence,
+        evidence_note=result.evidence_note,
+        citations=result.citations,
+        telemetry=result.telemetry,
+        history=updated_history,
+    )
+
+
+@router.post("/api/llm/verify", response_model=VerifyLLMResponse, tags=["System"])
+def verify_llm_connection(
+    payload: VerifyLLMRequest,
+    request: Request,
+    x_session_id: Optional[str] = Header(default=None, alias="X-Session-ID"),
+    x_llm_api_key: Optional[str] = Header(default=None, alias="X-LLM-API-Key"),
+    deps=Depends(get_app_dependencies),
+) -> VerifyLLMResponse:
+    settings, _, pipeline, rate_limiter = deps
+    session_id = resolve_session_id(x_session_id)
+    rate_limiter.check(get_client_rate_key(request, session_id))
+
+    model_name = (payload.llm_model or "").strip() or settings.gemini_model
+    try:
+        res = pipeline.llm_client.generate_answer(
+            system_instruction="Respond concisely.",
+            prompt="Reply with OK only.",
+            temperature=0.0,
+            max_output_tokens=16,
+            provider=payload.llm_provider,
+            model_override=model_name,
+            custom_api_key=x_llm_api_key,
+            base_url=payload.llm_base_url,
+        )
+    except LLMError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+    return VerifyLLMResponse(
+        ok=True,
+        provider=res.provider,
+        model=res.model,
+        latency_ms=res.llm_time_ms,
+        message=f"Connected to {res.provider} ({res.model}) in {res.llm_time_ms} ms.",
+    )
+
+
+@router.post("/api/session/clear-chat", response_model=SessionResetResponse, tags=["Session"])
+def clear_chat(
+    response: Response,
+    x_session_id: Optional[str] = Header(default=None, alias="X-Session-ID"),
+    deps=Depends(get_app_dependencies),
+) -> SessionResetResponse:
+    _, session_store, _, _ = deps
+    session_id = resolve_session_id(x_session_id)
+    response.headers["X-Session-ID"] = session_id
+
+    session_store.clear_chat_history(session_id)
+    return SessionResetResponse(
+        session_id=session_id,
+        status="cleared",
+        message="Conversation history cleared. Uploaded documents remain active.",
+    )
+
+
+@router.post("/api/session/reset", response_model=SessionResetResponse, tags=["Session"])
+def reset_session(
+    response: Response,
+    x_session_id: Optional[str] = Header(default=None, alias="X-Session-ID"),
+    deps=Depends(get_app_dependencies),
+) -> SessionResetResponse:
+    _, session_store, _, _ = deps
+    session_id = resolve_session_id(x_session_id)
+    response.headers["X-Session-ID"] = session_id
+
+    session_store.reset_session(session_id)
+    return SessionResetResponse(
+        session_id=session_id,
+        status="reset",
+        message="Session reset complete. All documents, embeddings, and chat history were deleted.",
+    )
