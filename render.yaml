@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: documind-ai-backend
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: CORS_ORIGINS
+        value: https://your-vercel-app.vercel.app
+      - key: MAX_UPLOAD_MB
+        value: "15"
+      - key: SESSION_TTL_SECONDS
+        value: "3600"
