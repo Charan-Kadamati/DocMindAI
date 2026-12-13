@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Cpu } from "lucide-react";
 import { HeaderNav } from "@/components/header-nav";
 import { Button } from "@/components/ui/primitives";
 import { fetchHealth, fetchSessionState } from "@/lib/api";
@@ -113,12 +113,13 @@ const CONCEPTS = [
   {
     term: "Hallucination & Grounding",
     explanation:
-      "Hallucinations occur when an LLM guesses unsupported facts. Grounding counters this with low temperature (0.2), mandatory citations, and an abstention threshold (0.22).",
+      "Hallucinations occur when an LLM guesses unsupported facts. Grounding counters this with low temperature (0.2), mandatory citations, and an abstention threshold (0.20).",
   },
 ];
 
 export default function HowItWorksPage() {
   const [selectedStageId, setSelectedStageId] = useState(PIPELINE_STAGES[0].id);
+  const [activeTab, setActiveTab] = useState<"pipeline" | "concepts">("pipeline");
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [sessionState, setSessionState] = useState<DocumentListResponse | null>(null);
 
@@ -127,8 +128,11 @@ export default function HowItWorksPage() {
     void fetchSessionState().then(setSessionState).catch(() => null);
   }, []);
 
-  const activeStage =
-    PIPELINE_STAGES.find((s) => s.id === selectedStageId) || PIPELINE_STAGES[0];
+  const activeIndex = Math.max(
+    0,
+    PIPELINE_STAGES.findIndex((s) => s.id === selectedStageId)
+  );
+  const activeStage = PIPELINE_STAGES[activeIndex] || PIPELINE_STAGES[0];
   const latestTelemetry = [...(sessionState?.chat_history || [])]
     .reverse()
     .find((m) => m.role === "assistant" && m.telemetry)?.telemetry;
@@ -137,8 +141,9 @@ export default function HowItWorksPage() {
     <div className="min-h-screen bg-[var(--background)]">
       <HeaderNav health={health} />
 
-      <main className="mx-auto max-w-5xl space-y-10 px-4 py-8 sm:px-6">
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border)] pb-6">
+      <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
+        {/* Clean Header + Compact Inline Live Telemetry */}
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border)] pb-5">
           <div>
             <Link
               href="/workspace"
@@ -150,122 +155,170 @@ export default function HowItWorksPage() {
             <h1 className="mt-2 text-2xl font-semibold tracking-tight text-[var(--foreground)]">
               RAG Pipeline Architecture
             </h1>
-            <p className="mt-1 max-w-2xl text-sm text-[var(--muted-foreground)]">
-              Every stage below maps directly to the Python modules executing document ingestion,
-              FAISS vector retrieval, and grounded Gemini synthesis.
+            <p className="mt-1 max-w-xl text-sm text-[var(--muted-foreground)]">
+              Inspect how PDFs move through extraction, hybrid indexing, and grounded LLM synthesis.
             </p>
           </div>
-          <Link href="/workspace">
-            <Button variant="primary">Open Workspace</Button>
-          </Link>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 font-mono text-[11px] tabular-nums text-[var(--muted-foreground)]">
+              <span>{sessionState?.total_documents ?? 0} docs</span>
+              <span>&middot;</span>
+              <span>{sessionState?.indexed_vectors ?? 0} vecs</span>
+              <span>&middot;</span>
+              <span>{sessionState?.embedding_dimensions ?? 384}-d</span>
+              {latestTelemetry && (
+                <>
+                  <span>&middot;</span>
+                  <span className="text-[var(--foreground)]">
+                    {latestTelemetry.retrieval_time_ms}ms / {latestTelemetry.llm_time_ms}ms
+                  </span>
+                </>
+              )}
+            </div>
+            <Link href="/workspace">
+              <Button variant="primary">Open Workspace</Button>
+            </Link>
+          </div>
         </div>
 
-        {/* Clean Hairline Pipeline Grid + Inspector */}
-        <section className="space-y-4">
-          <h2 className="text-xs font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
-            Execution Pipeline (Select Stage)
-          </h2>
+        {/* Clean Tab Switcher */}
+        <div
+          role="tablist"
+          aria-label="Architecture view"
+          className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1 text-xs"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "pipeline"}
+            onClick={() => setActiveTab("pipeline")}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors cursor-pointer",
+              activeTab === "pipeline"
+                ? "bg-[var(--surface-elevated)] text-[var(--foreground)] shadow-2xs"
+                : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+            )}
+          >
+            <Cpu className="h-3.5 w-3.5" />
+            Pipeline Stages
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "concepts"}
+            onClick={() => setActiveTab("concepts")}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors cursor-pointer",
+              activeTab === "concepts"
+                ? "bg-[var(--surface-elevated)] text-[var(--foreground)] shadow-2xs"
+                : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+            )}
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            Core Concepts
+          </button>
+        </div>
 
-          <div className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--border)] sm:grid-cols-2 lg:grid-cols-4">
-            {PIPELINE_STAGES.map((stage) => {
-              const isActive = stage.id === activeStage.id;
-              return (
-                <button
-                  key={stage.id}
-                  type="button"
-                  onClick={() => setSelectedStageId(stage.id)}
-                  className={cn(
-                    "flex flex-col items-start p-4 text-left cursor-pointer",
-                    isActive
-                      ? "bg-[var(--surface-muted)]"
-                      : "bg-[var(--surface-elevated)] hover:bg-[var(--surface)]"
-                  )}
-                >
-                  <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
-                    {stage.step}
+        {activeTab === "pipeline" ? (
+          /* Clean 2-Column Master-Detail Pipeline Explorer */
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            <div className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] lg:col-span-5">
+              {PIPELINE_STAGES.map((stage) => {
+                const isActive = stage.id === activeStage.id;
+                return (
+                  <button
+                    key={stage.id}
+                    type="button"
+                    onClick={() => setSelectedStageId(stage.id)}
+                    className={cn(
+                      "flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors cursor-pointer",
+                      isActive
+                        ? "bg-[var(--surface-elevated)] text-[var(--foreground)]"
+                        : "text-[var(--muted-foreground)] hover:bg-[var(--surface-muted)]/50 hover:text-[var(--foreground)]"
+                    )}
+                  >
+                    <div className="flex items-center gap-3">
+                      <span
+                        className={cn(
+                          "font-mono text-[11px] tabular-nums",
+                          isActive
+                            ? "font-semibold text-sky-600 dark:text-sky-400"
+                            : "text-[var(--muted-foreground)]"
+                        )}
+                      >
+                        {stage.step}
+                      </span>
+                      <span className="text-[13px] font-medium">{stage.title}</span>
+                    </div>
+                    {isActive && (
+                      <span className="h-1.5 w-1.5 rounded-full bg-sky-500" aria-hidden="true" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-col justify-between rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)] p-6 lg:col-span-7">
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-semibold text-sky-600 dark:text-sky-400">
+                    Stage {activeStage.step} of {PIPELINE_STAGES.length}
                   </span>
-                  <div className="mt-1 text-sm font-medium text-[var(--foreground)]">
-                    {stage.title}
-                  </div>
-                  <p className="mt-1 text-xs leading-relaxed text-[var(--muted-foreground)]">
-                    {stage.summary}
-                  </p>
-                </button>
-              );
-            })}
-          </div>
+                  <code className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 font-mono text-[11px] text-[var(--foreground)]">
+                    {activeStage.module}
+                  </code>
+                </div>
 
-          <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-xs text-[var(--muted-foreground)]">
-                  {activeStage.step}
-                </span>
-                <h3 className="text-sm font-semibold text-[var(--foreground)]">
+                <h2 className="mt-3 text-lg font-semibold tracking-tight text-[var(--foreground)]">
                   {activeStage.title}
-                </h3>
+                </h2>
+                <p className="mt-2 text-sm leading-relaxed text-[var(--foreground)]/90">
+                  {activeStage.summary}
+                </p>
+                <p className="mt-3 border-t border-[var(--border)] pt-3 text-xs leading-relaxed text-[var(--muted-foreground)]">
+                  {activeStage.detail}
+                </p>
               </div>
-              <code className="rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-2 py-0.5 font-mono text-[11px] text-[var(--foreground)]">
-                {activeStage.module}
-              </code>
-            </div>
-            <p className="mt-2 text-xs leading-relaxed text-[var(--muted-foreground)]">
-              {activeStage.detail}
-            </p>
-          </div>
-        </section>
 
-        {/* Live Session Telemetry Strip */}
-        <section className="space-y-3">
-          <h2 className="text-xs font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
-            Live Session Index Telemetry
-          </h2>
-          <div className="grid grid-cols-2 divide-x divide-y divide-[var(--border)] rounded-lg border border-[var(--border)] bg-[var(--surface-elevated)] sm:grid-cols-4 sm:divide-y-0">
-            <div className="p-4">
-              <div className="text-xs text-[var(--muted-foreground)]">Indexed Documents</div>
-              <div className="mt-1 font-mono text-lg font-semibold">
-                {sessionState?.total_documents ?? 0}
-              </div>
-            </div>
-            <div className="p-4">
-              <div className="text-xs text-[var(--muted-foreground)]">Indexed Vectors</div>
-              <div className="mt-1 font-mono text-lg font-semibold">
-                {sessionState?.indexed_vectors ?? 0}
-              </div>
-            </div>
-            <div className="p-4">
-              <div className="text-xs text-[var(--muted-foreground)]">Embedding Dim</div>
-              <div className="mt-1 font-mono text-lg font-semibold">
-                {sessionState?.embedding_dimensions ?? 384}-d
-              </div>
-            </div>
-            <div className="p-4">
-              <div className="text-xs text-[var(--muted-foreground)]">Last Retrieval / LLM</div>
-              <div className="mt-1 font-mono text-sm font-semibold">
-                {latestTelemetry
-                  ? `${latestTelemetry.retrieval_time_ms}ms / ${latestTelemetry.llm_time_ms}ms`
-                  : "No query yet"}
+              <div className="mt-6 flex items-center justify-between border-t border-[var(--border)] pt-4">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={activeIndex === 0}
+                  onClick={() => setSelectedStageId(PIPELINE_STAGES[activeIndex - 1].id)}
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Previous
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={activeIndex === PIPELINE_STAGES.length - 1}
+                  onClick={() => setSelectedStageId(PIPELINE_STAGES[activeIndex + 1].id)}
+                >
+                  Next stage
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Button>
               </div>
             </div>
           </div>
-        </section>
-
-        {/* Core RAG Glossary */}
-        <section className="space-y-3 pb-8">
-          <h2 className="text-xs font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
-            Core Concepts in Plain English
-          </h2>
-          <div className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)] bg-[var(--surface-elevated)]">
+        ) : (
+          /* Spacious 2-Column Concepts Grid */
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {CONCEPTS.map((c) => (
-              <div key={c.term} className="grid gap-2 p-4 sm:grid-cols-3 sm:gap-6">
-                <h3 className="text-xs font-semibold text-[var(--foreground)]">{c.term}</h3>
-                <p className="text-xs leading-relaxed text-[var(--muted-foreground)] sm:col-span-2">
+              <div
+                key={c.term}
+                className="rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)] p-5"
+              >
+                <h2 className="text-sm font-semibold text-[var(--foreground)]">{c.term}</h2>
+                <p className="mt-2 text-xs leading-relaxed text-[var(--muted-foreground)]">
                   {c.explanation}
                 </p>
               </div>
             ))}
           </div>
-        </section>
+        )}
       </main>
     </div>
   );

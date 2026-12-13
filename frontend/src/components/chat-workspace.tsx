@@ -15,13 +15,13 @@ import {
   FileText,
   Loader2,
   MessageSquare,
-  Plus,
   RefreshCw,
   Sparkles,
   Square,
   X,
 } from "lucide-react";
 import type { ChatHistoryItem, CitationItem, DocumentRecord, RetrievalMode } from "@/lib/types";
+import { BrandMark } from "./brand-mark";
 import { PipelineInspector } from "./pipeline-inspector";
 import { Button } from "./ui/primitives";
 
@@ -37,6 +37,7 @@ interface ChatWorkspaceProps {
   selectedDocIds?: string[] | null;
   history: ChatHistoryItem[];
   inlineUploadNotices?: InlineUploadNotice[];
+  onDismissUploadNotice?: (id: string) => void;
   suggestedQuestions: string[];
   retrievalMode: RetrievalMode;
   isAsking: boolean;
@@ -58,7 +59,12 @@ interface ChatWorkspaceProps {
 
 const CITE_TAG_RE = /\[([^\[\]]+?),\s*p\.?\s*(\d+)\]/g;
 
-function linkifyInlineCitations(markdown: string): string {
+function shortDocName(filename: string): string {
+  const base = filename.replace(/\.pdf$/i, "");
+  return base.length > 14 ? `${base.slice(0, 12)}…` : base;
+}
+
+function linkifyInlineCitations(markdown: string, showDocPrefix: boolean): string {
   // Preserve fenced code blocks and inline code spans while converting [Doc, p. X] to clickable links
   const parts = markdown.split(/(```[\s\S]*?```|`[^`\n]+`)/g);
   return parts
@@ -67,7 +73,8 @@ function linkifyInlineCitations(markdown: string): string {
       return segment.replace(CITE_TAG_RE, (_full, rawFile: string, pageStr: string) => {
         const filename = rawFile.trim();
         const encoded = `${encodeURIComponent(filename)}~${pageStr}`;
-        return `[p.${pageStr}](#docmind-cite-${encoded})`;
+        const label = showDocPrefix ? `${shortDocName(filename)} · p.${pageStr}` : `p.${pageStr}`;
+        return `[${label}](#docmind-cite-${encoded})`;
       });
     })
     .join("");
@@ -95,6 +102,7 @@ export function ChatWorkspace({
   selectedDocIds = null,
   history,
   inlineUploadNotices = [],
+  onDismissUploadNotice,
   suggestedQuestions,
   retrievalMode,
   isAsking,
@@ -119,7 +127,6 @@ export function ChatWorkspace({
   const [openInspectors, setOpenInspectors] = useState<Record<string, boolean>>({});
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const emptyFileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: isAsking ? "auto" : "smooth" });
@@ -185,14 +192,12 @@ export function ChatWorkspace({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-semibold text-[var(--foreground)]">
-          <div className="flex h-5 w-5 items-center justify-center rounded bg-zinc-900 text-[9px] font-bold text-white dark:bg-zinc-100 dark:text-zinc-950">
-            DM
-          </div>
+          <FileText className="h-4 w-4 text-sky-600 dark:text-sky-400" />
           <span>
             Indexed {notice.documents.length === 1 ? "new PDF" : `${notice.documents.length} PDFs`}
           </span>
         </div>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {notice.documents.map((doc) => (
             <button
               key={doc.document_id}
@@ -208,6 +213,17 @@ export function ChatWorkspace({
               </span>
             </button>
           ))}
+          {onDismissUploadNotice && (
+            <button
+              type="button"
+              onClick={() => onDismissUploadNotice(notice.id)}
+              aria-label="Dismiss uploaded document card"
+              title="Dismiss"
+              className="rounded p-1 text-[var(--muted-foreground)] hover:bg-[var(--surface-muted)] hover:text-[var(--foreground)] cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -259,10 +275,14 @@ export function ChatWorkspace({
       )}
 
       {/* Scrollable Conversation Area */}
-      <div className="flex-1 overflow-y-auto px-4 py-8 sm:px-8">
-        <div className="mx-auto max-w-[65ch]">
+      <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
+        <div
+          className={`mx-auto max-w-[65ch] ${
+            history.length === 0 ? "flex min-h-full flex-col justify-center" : ""
+          }`}
+        >
           {history.length === 0 ? (
-            <div className="pt-8 sm:pt-14">
+            <div className="py-4">
               {documents.length === 0 ? (
                 <div
                   onDragOver={(e) => {
@@ -278,74 +298,60 @@ export function ChatWorkspace({
                       void onUploadFiles(files);
                     }
                   }}
-                  className={`rounded-2xl border p-6 transition-colors ${
+                  className={`rounded-2xl transition-colors ${
                     isDragOver
-                      ? "border-sky-500/50 bg-[var(--surface)]"
-                      : "border-[var(--border)] bg-[var(--surface)]/55"
+                      ? "border border-dashed border-sky-500/60 bg-[var(--surface)]/70 p-6"
+                      : "py-2"
                   }`}
                 >
-                  <input
-                    ref={emptyFileInputRef}
-                    type="file"
-                    accept=".pdf,application/pdf"
-                    multiple
-                    className="hidden"
-                    onChange={(e) => {
-                      const files = e.target.files ? Array.from(e.target.files) : [];
-                      if (files.length > 0 && onUploadFiles) {
-                        void onUploadFiles(files);
-                      }
-                      e.target.value = "";
-                    }}
-                  />
                   <div className="flex items-center gap-2.5">
-                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-900 text-[11px] font-bold tracking-tighter text-white dark:bg-zinc-100 dark:text-zinc-950">
-                      DM
-                    </div>
-                    <span className="text-xs font-semibold text-[var(--foreground)]">
+                    <BrandMark className="h-6 w-6" />
+                    <span className="text-xs font-medium text-[var(--muted-foreground)]">
                       DocuMind Assistant
                     </span>
                   </div>
 
-                  <h1 className="mt-4 text-xl font-semibold tracking-tight text-[var(--foreground)] sm:text-2xl">
+                  <h1 className="mt-4 text-2xl font-semibold tracking-tight text-[var(--foreground)] sm:text-3xl">
                     Hello! How can I help you today?
                   </h1>
-                  <p className="mt-2 max-w-xl text-sm leading-relaxed text-[var(--muted-foreground)]">
-                    Ask me a general question right away, upload PDFs for page-cited answers and
-                    visual highlighting, or explore the bundled handbook.
+                  <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-[var(--muted-foreground)]">
+                    Ask a question right away, drop PDFs anywhere or upload from the left panel for
+                    page-cited answers, or explore the bundled handbook.
                   </p>
 
-                  <div className="mt-5 flex flex-wrap items-center gap-2.5">
-                    {onUploadFiles && (
-                      <Button
-                        size="md"
-                        variant="primary"
-                        disabled={isUploading}
-                        onClick={() => emptyFileInputRef.current?.click()}
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        {isUploading ? "Indexing..." : "Upload a PDF"}
-                      </Button>
-                    )}
-                    <button
-                      type="button"
+                  <div className="mt-6 flex flex-wrap items-center gap-2.5">
+                    <Button
+                      size="md"
+                      variant="primary"
                       disabled={isUploading}
                       onClick={() => void onLoadSample()}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface-elevated)] px-3 text-[13px] font-medium text-[var(--foreground)] transition-colors hover:border-sky-500/40 hover:bg-[var(--surface-muted)] cursor-pointer disabled:opacity-50"
                     >
-                      <Sparkles className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
-                      Try sample PDF
-                    </button>
+                      <Sparkles className="h-3.5 w-3.5" />
+                      {isUploading ? "Loading..." : "Try sample PDF"}
+                    </Button>
                     <button
                       type="button"
                       disabled={isAsking}
                       onClick={() =>
                         void onSendQuestion("Hello! What can you do and how can I use DocuMind AI?")
                       }
-                      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border)] bg-transparent px-3 text-[13px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-muted)] hover:text-[var(--foreground)] cursor-pointer disabled:opacity-50"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 text-[13px] font-medium text-[var(--foreground)] transition-colors hover:border-sky-500/40 hover:bg-[var(--surface-muted)] cursor-pointer disabled:opacity-50"
                     >
-                      <MessageSquare className="h-3.5 w-3.5" />
+                      <MessageSquare className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
                       What can you do?
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isAsking}
+                      onClick={() =>
+                        void onSendQuestion(
+                          "How does DocuMind prevent hallucinations using hybrid search?"
+                        )
+                      }
+                      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border)] bg-transparent px-3 text-[13px] font-medium text-[var(--muted-foreground)] transition-colors hover:border-sky-500/40 hover:text-[var(--foreground)] cursor-pointer disabled:opacity-50"
+                    >
+                      <ArrowUpRight className="h-3.5 w-3.5" />
+                      How RAG grounding works
                     </button>
                   </div>
                 </div>
@@ -481,7 +487,7 @@ export function ChatWorkspace({
                   }
                 }
 
-                const renderedContent = linkifyInlineCitations(msg.content);
+                const renderedContent = linkifyInlineCitations(msg.content, documents.length > 1);
 
                 return (
                   <React.Fragment key={msg.id}>
@@ -633,60 +639,62 @@ export function ChatWorkspace({
                       )}
                     </div>
 
-                    {/* Merged quiet editorial footer row */}
+                    {/* Tidy Two-Zone Answer Footer */}
                     {!isStreamingMsg && (
-                      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 pt-1 text-xs text-[var(--muted-foreground)]">
-                        {uniqueCitations.length > 0 && (
-                          <div className="flex flex-wrap items-center gap-1">
-                            {uniqueCitations.slice(0, 5).map((c) => (
-                              <button
-                                key={c.chunk_id}
-                                type="button"
-                                onClick={() => {
-                                  if (onOpenCitationInPdf) {
-                                    onOpenCitationInPdf(c);
-                                  } else {
-                                    onSelectCitations(
-                                      msg.citations,
-                                      `Focused on ${c.filename}, page ${c.page_number}.`,
-                                      c.chunk_id
-                                    );
-                                  }
-                                }}
-                                className="rounded px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-[var(--muted-foreground)] hover:bg-black/[0.05] hover:text-[var(--foreground)] dark:hover:bg-white/[0.07] cursor-pointer"
-                                title={`${c.filename} — Page ${c.page_number}`}
-                              >
-                                p.{c.page_number}
-                              </button>
-                            ))}
-                          </div>
-                        )}
+                      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-[var(--border)]/60 pt-2 text-xs text-[var(--muted-foreground)]">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                          {!msg.insufficient_evidence && (
+                            <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-700 dark:text-emerald-400">
+                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                              Grounded
+                            </span>
+                          )}
 
-                        {!msg.insufficient_evidence && (
-                          <span className="inline-flex items-center gap-1.5 text-[11px]">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                            Grounded
-                          </span>
-                        )}
+                          {msg.citations.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onSelectCitations(
+                                  msg.citations,
+                                  `Showing ${msg.citations.length} retrieved excerpt(s) for this answer.`
+                                )
+                              }
+                              className="inline-flex items-center gap-1 text-[11px] hover:text-[var(--foreground)] cursor-pointer"
+                            >
+                              <FileSearch className="h-3.5 w-3.5" />
+                              {msg.citations.length}{" "}
+                              {msg.citations.length === 1 ? "source" : "sources"}
+                            </button>
+                          )}
 
-                        {msg.citations.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onSelectCitations(
-                                msg.citations,
-                                `Showing ${msg.citations.length} retrieved excerpt(s) for this answer.`
-                              )
-                            }
-                            className="inline-flex items-center gap-1 text-[11px] hover:text-[var(--foreground)] cursor-pointer"
-                          >
-                            <FileSearch className="h-3.5 w-3.5" />
-                            {msg.citations.length}{" "}
-                            {msg.citations.length === 1 ? "source" : "sources"}
-                          </button>
-                        )}
+                          {uniqueCitations.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1">
+                              {uniqueCitations.slice(0, 4).map((c) => (
+                                <button
+                                  key={c.chunk_id}
+                                  type="button"
+                                  onClick={() => {
+                                    if (onOpenCitationInPdf) {
+                                      onOpenCitationInPdf(c);
+                                    } else {
+                                      onSelectCitations(
+                                        msg.citations,
+                                        `Focused on ${c.filename}, page ${c.page_number}.`,
+                                        c.chunk_id
+                                      );
+                                    }
+                                  }}
+                                  className="rounded px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-[var(--muted-foreground)] hover:bg-black/[0.05] hover:text-[var(--foreground)] dark:hover:bg-white/[0.07] cursor-pointer"
+                                  title={`${c.filename} — Page ${c.page_number}`}
+                                >
+                                  p.{c.page_number}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
 
-                        <div className="flex items-center gap-3.5 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+                        <div className="flex items-center gap-3.5 opacity-80 transition-opacity hover:opacity-100">
                           {msg.telemetry && (
                             <button
                               type="button"
@@ -783,7 +791,7 @@ export function ChatWorkspace({
       {/* Auto-Expanding Prompt Composer with Stop Streaming */}
       <div className="bg-[var(--background)] px-4 pb-4 pt-2 sm:px-8">
         <form onSubmit={(e) => void handleSubmit(e)} className="mx-auto max-w-[65ch]">
-          <div className="flex items-end gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] px-3.5 py-2.5 shadow-xs focus-within:border-zinc-400 dark:focus-within:border-zinc-600">
+          <div className="flex items-end gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] px-3.5 py-2.5 shadow-xs transition-colors focus-within:border-indigo-500/60 dark:focus-within:border-sky-400/50">
             <textarea
               ref={textareaRef}
               rows={1}

@@ -79,6 +79,7 @@ function WorkspaceContent() {
   const [expandedPdfTarget, setExpandedPdfTarget] = useState<PdfPreviewTarget | null>(null);
 
   const [mobileLeftOpen, setMobileLeftOpen] = useState(false);
+  const [desktopLeftOpen, setDesktopLeftOpen] = useState(true);
   const [isRefreshingSuggestions, setIsRefreshingSuggestions] = useState(false);
   const [inlineUploadNotices, setInlineUploadNotices] = useState<InlineUploadNotice[]>([]);
 
@@ -491,16 +492,23 @@ function WorkspaceContent() {
         health={health}
         llmConfig={llmConfig}
         onOpenModelModal={() => setModelModalOpen(true)}
-        onToggleLeftSidebar={() => setMobileLeftOpen((v) => !v)}
+        onToggleLeftSidebar={() => {
+          if (typeof window !== "undefined" && window.innerWidth >= 1024) {
+            setDesktopLeftOpen((v) => !v);
+          } else {
+            setMobileLeftOpen((v) => !v);
+          }
+        }}
         onToggleRightPanel={() => setRightPanelOpen((v) => !v)}
         rightPanelOpen={rightPanelOpen}
         citationCount={activeCitations.length}
       />
 
       <main className="relative flex min-h-0 flex-1 overflow-hidden">
-        {/* Desktop Left Sidebar */}
-        <div className="hidden w-72 shrink-0 lg:block">
-          <DocumentSidebar
+        {/* Collapsible Desktop Left Sidebar */}
+        {desktopLeftOpen && (
+          <div className="hidden w-72 shrink-0 lg:block">
+            <DocumentSidebar
             documents={documents}
             selectedDocIds={selectedDocIds}
             totalPages={totalPages}
@@ -535,7 +543,8 @@ function WorkspaceContent() {
             uploadWarnings={uploadWarnings}
             onDismissError={() => setUploadError(null)}
           />
-        </div>
+          </div>
+        )}
 
         {/* Mobile Left Sidebar Drawer */}
         {mobileLeftOpen && (
@@ -592,6 +601,9 @@ function WorkspaceContent() {
           selectedDocIds={selectedDocIds}
           history={history}
           inlineUploadNotices={inlineUploadNotices}
+          onDismissUploadNotice={(id) =>
+            setInlineUploadNotices((prev) => prev.filter((n) => n.id !== id))
+          }
           suggestedQuestions={suggestedQuestions}
           retrievalMode={retrievalMode}
           isAsking={isAsking}

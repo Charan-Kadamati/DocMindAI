@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
+  Contrast,
   FileText,
   Highlighter,
   Loader2,
@@ -35,6 +36,7 @@ export function PdfPageViewer({ target, compact = false, onExpand }: PdfPageView
   const [pageNumber, setPageNumber] = useState(Math.max(1, target.pageNumber || 1));
   const [highlightEnabled, setHighlightEnabled] = useState(Boolean(target.highlightExcerpt));
   const [zoomed, setZoomed] = useState(false);
+  const [nightPaper, setNightPaper] = useState(false);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -168,6 +170,17 @@ export function PdfPageViewer({ target, compact = false, onExpand }: PdfPageView
           <Button
             variant="ghost"
             size="icon"
+            onClick={() => setNightPaper((n) => !n)}
+            aria-label={nightPaper ? "Standard PDF paper" : "Dark mode PDF paper"}
+            title={nightPaper ? "Standard paper" : "Invert PDF for dark mode"}
+            className={`h-6 w-6 ${nightPaper ? "text-sky-600 dark:text-sky-400" : ""}`}
+          >
+            <Contrast className="h-3.5 w-3.5" />
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={() => setZoomed((z) => !z)}
             aria-label={zoomed ? "Fit page to width" : "Zoom in PDF page"}
             className="h-6 w-6"
@@ -190,13 +203,20 @@ export function PdfPageViewer({ target, compact = false, onExpand }: PdfPageView
         </div>
       </div>
 
-      {/* Matched Retrieved Evidence Excerpt Strip */}
+      {/* Matched Retrieved Evidence Excerpt Strip (compact 1-line in docked panel) */}
       {isMatchedPage && target.highlightExcerpt && (
-        <div className="border-b border-amber-500/20 bg-amber-500/10 px-3.5 py-2 text-[11px] leading-relaxed text-amber-900 dark:text-amber-200">
-          <span className="mr-1.5 font-mono font-semibold uppercase tracking-wide">
+        <div
+          className={`border-b border-amber-500/20 bg-amber-500/10 px-3.5 text-[11px] text-amber-900 dark:text-amber-200 ${
+            compact ? "flex items-center gap-1.5 py-1.5" : "py-2 leading-relaxed"
+          }`}
+          title={target.highlightExcerpt}
+        >
+          <span className="shrink-0 font-mono font-semibold uppercase tracking-wide">
             Match (p.{target.pageNumber}):
           </span>
-          <span className="line-clamp-3">{target.highlightExcerpt}</span>
+          <span className={compact ? "truncate opacity-90" : "line-clamp-2"}>
+            {target.highlightExcerpt}
+          </span>
         </div>
       )}
 
@@ -224,8 +244,10 @@ export function PdfPageViewer({ target, compact = false, onExpand }: PdfPageView
               src={imageUrl}
               alt={`${target.filename} page ${pageNumber}`}
               className={`rounded border border-[var(--border)] bg-white shadow-md transition-all ${
-                zoomed ? "w-[135%] max-w-none" : compact ? "w-full" : "max-w-full sm:max-w-3xl"
-              }`}
+                nightPaper
+                  ? "invert-[0.89] hue-rotate-180 brightness-95 contrast-95"
+                  : "dark:brightness-[0.93]"
+              } ${zoomed ? "w-[135%] max-w-none" : compact ? "w-full" : "max-w-full sm:max-w-3xl"}`}
             />
           </div>
         ) : null}

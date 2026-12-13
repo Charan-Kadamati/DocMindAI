@@ -45,7 +45,7 @@ export default function LandingPage() {
   }, []);
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-slate-50 text-slate-900 dark:bg-[#070b14] dark:text-slate-100">
+    <div className="relative min-h-screen overflow-hidden bg-[var(--background)] text-[var(--foreground)]">
       {/* Soft atmospheric backdrop glow — balanced in light and dark modes */}
       <div
         aria-hidden="true"
@@ -60,24 +60,24 @@ export default function LandingPage() {
 
       <main className="relative">
         {/* Centered Simple Hero */}
-        <section className="mx-auto max-w-5xl px-4 pt-14 pb-12 sm:px-6 sm:pt-20 sm:pb-16">
+        <section className="mx-auto max-w-5xl px-4 pt-10 pb-10 sm:px-6 sm:pt-12 sm:pb-12">
           <div className="animate-fade-in mx-auto max-w-2xl text-center">
-            <h1 className="text-4xl font-semibold tracking-tight text-slate-900 dark:text-white sm:text-5xl sm:leading-[1.12]">
+            <h1 className="text-3xl font-semibold tracking-tight text-slate-900 dark:text-white sm:text-5xl sm:leading-[1.1]">
               Ask your PDFs anything.{" "}
               <span className="bg-gradient-to-r from-indigo-600 via-sky-600 to-emerald-600 bg-clip-text text-transparent dark:from-sky-300 dark:via-cyan-200 dark:to-emerald-300">
                 Verify every claim on the exact page.
               </span>
             </h1>
 
-            <p className="mx-auto mt-4 max-w-xl text-base leading-relaxed text-slate-600 dark:text-slate-400">
+            <p className="mx-auto mt-3.5 max-w-xl text-sm leading-relaxed text-slate-600 dark:text-slate-400 sm:text-base">
               Upload technical PDFs, stream citation-backed answers in real time, and inspect
               highlighted source pages side-by-side.
             </p>
 
-            <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
               <Link
                 href="/workspace"
-                className="inline-flex h-11 items-center gap-2 rounded-lg bg-gradient-to-r from-indigo-600 to-sky-600 px-6 text-sm font-medium text-white shadow-md shadow-sky-600/20 transition-all hover:brightness-110 dark:from-sky-400 dark:to-emerald-400 dark:text-slate-950 dark:shadow-sky-500/20"
+                className="inline-flex h-10 items-center gap-2 rounded-lg bg-indigo-600 px-5 text-sm font-medium text-white shadow-sm shadow-indigo-600/20 transition-colors hover:bg-indigo-500 dark:bg-sky-400 dark:text-slate-950 dark:shadow-sky-500/15 dark:hover:bg-sky-300"
               >
                 <span>Open Workspace</span>
                 <ArrowRight className="h-4 w-4" />
@@ -85,7 +85,7 @@ export default function LandingPage() {
 
               <Link
                 href="/workspace?sample=1"
-                className="inline-flex h-11 items-center gap-2 rounded-lg border border-slate-200 bg-white/80 px-5 text-sm font-medium text-slate-800 backdrop-blur-sm transition-colors hover:border-sky-500/40 hover:bg-white dark:border-white/15 dark:bg-white/[0.04] dark:text-slate-100 dark:hover:border-sky-400/40 dark:hover:bg-white/[0.08]"
+                className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white/80 px-4 text-sm font-medium text-slate-800 backdrop-blur-sm transition-colors hover:border-sky-500/40 hover:bg-white dark:border-white/15 dark:bg-white/[0.04] dark:text-slate-100 dark:hover:border-sky-400/40 dark:hover:bg-white/[0.08]"
               >
                 <Sparkles className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
                 <span>Try with Sample PDF</span>
@@ -93,7 +93,7 @@ export default function LandingPage() {
 
               <Link
                 href="/how-it-works"
-                className="inline-flex h-11 items-center px-3 text-sm font-medium text-slate-600 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                className="inline-flex h-10 items-center px-3 text-sm font-medium text-slate-600 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
               >
                 How It Works
               </Link>
@@ -101,7 +101,7 @@ export default function LandingPage() {
           </div>
 
           {/* Clean 3-Pane Preview Card */}
-          <div className="mx-auto mt-12 max-w-4xl overflow-hidden rounded-2xl border border-slate-200/90 bg-white/95 shadow-xl shadow-slate-900/5 backdrop-blur-sm dark:border-sky-400/15 dark:bg-[#0d1322]/90 dark:shadow-2xl dark:shadow-black/50">
+          <div className="mx-auto mt-9 max-w-4xl overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] shadow-xl shadow-slate-900/5 backdrop-blur-sm dark:shadow-2xl dark:shadow-black/50">
             {/* Minimal Window Bar */}
             <div className="flex items-center justify-between border-b border-slate-200/80 bg-slate-100/70 px-4 py-2.5 text-[11px] text-slate-500 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-400">
               <div className="flex items-center gap-2 font-mono">
@@ -207,7 +207,7 @@ export default function LandingPage() {
           </div>
 
           {/* Minimal 3-Column Feature Strip */}
-          <div className="mx-auto mt-10 grid max-w-4xl grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="mx-auto mt-7 grid max-w-4xl grid-cols-1 gap-4 sm:grid-cols-3">
             {HIGHLIGHTS.map((item) => {
               const Icon = item.icon;
               return (

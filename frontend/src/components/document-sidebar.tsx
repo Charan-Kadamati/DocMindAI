@@ -59,7 +59,6 @@ export function DocumentSidebar({
   documents,
   selectedDocIds,
   totalPages,
-  totalChunks,
   indexedVectors,
   chunkSize,
   chunkOverlap,
@@ -133,7 +132,7 @@ export function DocumentSidebar({
           Documents
         </span>
         <div className="flex items-center gap-2">
-          <span className="rounded bg-[var(--background)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--muted-foreground)] border border-[var(--border)]">
+          <span className="shrink-0 whitespace-nowrap rounded border border-[var(--border)] bg-[var(--background)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--muted-foreground)]">
             {documents.length} {documents.length === 1 ? "PDF" : "PDFs"} &middot; {totalPages}p
             {indexedVectors > 0 ? ` · ${indexedVectors} vecs` : ""}
           </span>
@@ -220,30 +219,30 @@ export function DocumentSidebar({
           </div>
         )}
 
-        {/* Borderless Document Rows with Scope Checkboxes */}
+        {/* Document Rows with Scope Checkboxes */}
         <div>
-          <div className="mb-1.5 flex items-center justify-between px-1">
-            <span className="text-[11px] font-medium text-[var(--muted-foreground)]">
-              Indexed ({activeCount}/{documents.length})
-            </span>
-            {isFiltered && onSelectAllDocs ? (
-              <button
-                type="button"
-                onClick={onSelectAllDocs}
-                className="text-[11px] text-[var(--foreground)]/80 hover:underline cursor-pointer"
-              >
-                Select all
-              </button>
-            ) : (
-              <span className="font-mono text-[11px] tabular-nums text-[var(--muted-foreground)]">
-                {totalChunks} {totalChunks === 1 ? "chunk" : "chunks"}
+          {documents.length > 0 && (
+            <div className="mb-1.5 flex items-center justify-between px-1">
+              <span className="text-[11px] font-medium text-[var(--muted-foreground)]">
+                {documents.length > 1
+                  ? `Search scope (${activeCount}/${documents.length})`
+                  : "Indexed file"}
               </span>
-            )}
-          </div>
+              {isFiltered && onSelectAllDocs && (
+                <button
+                  type="button"
+                  onClick={onSelectAllDocs}
+                  className="text-[11px] font-medium text-sky-600 hover:underline dark:text-sky-400 cursor-pointer"
+                >
+                  Select all
+                </button>
+              )}
+            </div>
+          )}
 
           {documents.length === 0 ? (
             <div className="rounded-lg border border-[var(--border)] bg-[var(--background)]/40 px-3 py-3 text-xs leading-relaxed text-[var(--muted-foreground)]">
-              No documents indexed yet. Upload PDFs above or load the sample handbook to enable grounded citations.
+              Upload PDFs above or load the sample handbook for page-cited search.
             </div>
           ) : (
             <ul className="space-y-0.5">
@@ -325,9 +324,11 @@ export function DocumentSidebar({
             </ul>
           )}
         </div>
+      </div>
 
-        {/* Collapsible Retrieval Settings */}
-        <div className="border-t border-[var(--border)] pt-3">
+      {/* Pinned Bottom Retrieval Settings + Reset (no wasted vertical gap) */}
+      <div className="shrink-0 border-t border-[var(--border)] bg-[var(--background)]/35">
+        <div className="px-3 py-2.5">
           <button
             type="button"
             onClick={() => setShowSettings((v) => !v)}
@@ -348,7 +349,7 @@ export function DocumentSidebar({
           </button>
 
           {showSettings && (
-            <div className="animate-fade-in mt-2.5 space-y-3 px-1 text-xs">
+            <div className="animate-fade-in mt-2.5 space-y-3 px-1 pb-1 text-xs">
               <div>
                 <div className="mb-1 text-[11px] text-[var(--muted-foreground)]">
                   Search mode
@@ -428,22 +429,26 @@ export function DocumentSidebar({
                   className="w-full accent-sky-600 dark:accent-sky-400"
                 />
               </div>
+
+              <p className="text-[10px] leading-snug text-[var(--muted-foreground)]">
+                Chunk size &amp; overlap apply to new PDF uploads.
+              </p>
             </div>
           )}
         </div>
-      </div>
 
-      {/* Footer Reset */}
-      <div className="border-t border-[var(--border)] p-3">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => void onResetSession()}
-          className="w-full justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          Reset session
-        </Button>
+        {/* Footer Reset */}
+        <div className="border-t border-[var(--border)] p-2.5">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => void onResetSession()}
+            className="w-full justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Reset session
+          </Button>
+        </div>
       </div>
     </aside>
   );

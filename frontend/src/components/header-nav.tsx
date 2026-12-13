@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronDown, Menu, Moon, PanelRight, Sun } from "lucide-react";
+import { ChevronDown, Moon, PanelLeft, PanelRight, Sun } from "lucide-react";
+import { BrandMark } from "./brand-mark";
 import { useTheme } from "./theme-provider";
 import { PROVIDER_CATALOG } from "./model-settings-modal";
 import { Button } from "./ui/primitives";
@@ -44,23 +45,21 @@ export function HeaderNav({
 
   return (
     <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--background)]/95 px-3 backdrop-blur sm:px-4">
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2 sm:gap-3">
         {onToggleLeftSidebar && (
           <Button
             variant="ghost"
             size="icon"
             onClick={onToggleLeftSidebar}
             aria-label="Toggle documents sidebar"
-            className="lg:hidden"
+            title="Toggle documents sidebar"
           >
-            <Menu className="h-4 w-4" />
+            <PanelLeft className="h-4 w-4" />
           </Button>
         )}
 
         <Link href="/" className="flex items-center gap-2">
-          <div className="flex h-6 w-6 items-center justify-center rounded-md bg-zinc-900 text-[11px] font-bold tracking-tighter text-white dark:bg-zinc-100 dark:text-zinc-950">
-            DM
-          </div>
+          <BrandMark />
           <span className="text-sm font-semibold tracking-tight text-[var(--foreground)]">
             DocuMind
           </span>
@@ -69,17 +68,6 @@ export function HeaderNav({
         <span className="hidden h-4 w-px bg-[var(--border)] sm:block" aria-hidden="true" />
 
         <nav aria-label="Primary" className="flex items-center gap-0.5 sm:gap-1">
-          <Link
-            href="/"
-            className={cn(
-              "whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium sm:px-2.5",
-              pathname === "/"
-                ? "bg-[var(--surface-muted)] text-[var(--foreground)]"
-                : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-            )}
-          >
-            Home
-          </Link>
           <Link
             href="/workspace"
             className={cn(
@@ -174,7 +162,7 @@ export function HeaderNav({
         {pathname !== "/workspace" && (
           <Link
             href="/workspace"
-            className="hidden rounded-lg bg-[var(--foreground)] px-3 py-1.5 text-xs font-medium text-[var(--background)] hover:opacity-90 sm:inline-flex"
+            className="hidden rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white shadow-2xs transition-colors hover:bg-indigo-500 dark:bg-sky-400 dark:text-slate-950 dark:hover:bg-sky-300 sm:inline-flex"
           >
             Open Workspace
           </Link>
