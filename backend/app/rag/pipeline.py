@@ -129,6 +129,7 @@ class RAGPipeline:
         llm_model: str | None,
         t_start: float,
         allowed_document_ids: Sequence[str] | None = None,
+        custom_api_key: str | None = None,
     ) -> tuple[Any, List[CitationItem], RetrievalConfig, List[int], float, float, RAGAnswerResult | None]:
         """Execute retrieval and build citations/fast-path result if index empty or below threshold."""
         effective_top_k = top_k if top_k is not None else self.default_top_k
@@ -184,7 +185,10 @@ class RAGPipeline:
         ]
 
         fast_result: RAGAnswerResult | None = None
-        if not chunks or vector_store.total_vectors == 0:
+        has_active_key = bool((custom_api_key or "").strip()) or (
+            llm_provider == "gemini" and self.llm_client.is_configured
+        )
+        if (not chunks or vector_store.total_vectors == 0) and not has_active_key:
             total_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
             telemetry = PipelineTelemetry(
                 chunk_sizes=[],
@@ -200,8 +204,8 @@ class RAGPipeline:
             )
             fast_result = RAGAnswerResult(
                 answer=(
-                    "No PDF documents are currently indexed in your session. "
-                    "Please upload a PDF or click **Load Sample Document** to start asking questions."
+                    "Hello! I'm **DocuMind AI**. Upload one or more PDFs on the left (or click **Try sample**) "
+                    "for page-cited answers, or add an API key in **Model Settings** to chat directly."
                 ),
                 grounded=False,
                 insufficient_evidence=True,
@@ -210,8 +214,7 @@ class RAGPipeline:
                 telemetry=telemetry,
             )
         elif retrieval.insufficient_evidence:
-            # Instead of returning a dead-end refusal, route to the selected AI model with a transparent
-            # out-of-PDF general-knowledge fallback while preserving insufficient_evidence telemetry.
+            # Route to the selected AI model with transparent general-knowledge / greeting fallback
             return retrieval, citations, retrieval_config, chunk_sizes, avg_tokens, effective_threshold, fast_result
 
         return retrieval, citations, retrieval_config, chunk_sizes, avg_tokens, effective_threshold, fast_result
@@ -221,14 +224,16 @@ class RAGPipeline:
         question: str,
         retrieval: Any,
         history: Sequence[ChatHistoryItem] | None,
+        has_documents: bool = True,
     ) -> tuple[str, str, bool]:
         if retrieval.insufficient_evidence:
             return (
-                build_general_fallback_system_instruction(),
+                build_general_fallback_system_instruction(has_documents=has_documents),
                 build_general_fallback_prompt(
                     question=question,
                     history=history,
                     max_history_turns=self.max_history_turns,
+                    has_documents=has_documents,
                 ),
                 True,
             )
@@ -284,8 +289,12 @@ class RAGPipeline:
         out_of_pdf = used_general_fallback or model_abstained
         if used_general_fallback:
             evidence_note = (
-                f"Top retrieved similarity ({retrieval.top_score:.3f}) is below threshold "
-                f"({effective_threshold:.2f}). Answered via AI general knowledge (outside uploaded PDFs)."
+                "No PDFs uploaded yet. Answered via AI assistant."
+                if vector_store.total_vectors == 0
+                else (
+                    f"Top retrieved similarity ({retrieval.top_score:.3f}) is below threshold "
+                    f"({effective_threshold:.2f}). Answered via AI general knowledge (outside uploaded PDFs)."
+                )
             )
         elif model_abstained:
             evidence_note = "Retrieved passages lacked an exact answer; AI model supplemented from general knowledge."
@@ -340,12 +349,16 @@ class RAGPipeline:
                 llm_model=llm_model,
                 t_start=t_start,
                 allowed_document_ids=allowed_document_ids,
+                custom_api_key=custom_api_key,
             )
         )
         if fast_result is not None:
             return fast_result
 
-        system_instruction, prompt, used_general_fallback = self._select_prompts(question, retrieval, history)
+        has_docs = bool(chunks)
+        system_instruction, prompt, used_general_fallback = self._select_prompts(
+            question, retrieval, history, has_documents=has_docs
+        )
         llm_result = self.llm_client.generate_answer(
             system_instruction=system_instruction,
             prompt=prompt,
@@ -400,6 +413,7 @@ class RAGPipeline:
                 llm_model=llm_model,
                 t_start=t_start,
                 allowed_document_ids=allowed_document_ids,
+                custom_api_key=custom_api_key,
             )
         )
         if fast_result is not None:
@@ -413,11 +427,18 @@ class RAGPipeline:
             yield {"type": "done", "result": fast_result}
             return
 
-        system_instruction, prompt, used_general_fallback = self._select_prompts(question, retrieval, history)
+        has_docs = bool(chunks)
+        system_instruction, prompt, used_general_fallback = self._select_prompts(
+            question, retrieval, history, has_documents=has_docs
+        )
         if used_general_fallback:
             prelim_note = (
-                f"Top retrieved similarity ({retrieval.top_score:.3f}) is below threshold "
-                f"({effective_threshold:.2f}). Answering via AI general knowledge (outside uploaded PDFs)."
+                "No PDFs uploaded yet. Answered via AI assistant."
+                if not has_docs
+                else (
+                    f"Top retrieved similarity ({retrieval.top_score:.3f}) is below threshold "
+                    f"({effective_threshold:.2f}). Answering via AI general knowledge (outside uploaded PDFs)."
+                )
             )
         elif retrieval.lexical_rescue_triggered:
             prelim_note = (

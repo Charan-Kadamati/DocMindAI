@@ -196,9 +196,10 @@ async def upload_documents(
                 "instruction-like text; isolated inside untrusted data boundaries."
             )
 
+    staged_chunks_list = [c for item, _ in staged_ingests for c in item.chunks]
     suggested_questions = generate_suggested_questions(
-        chunks=ws.chunks,
-        documents=ws.documents,
+        chunks=staged_chunks_list,
+        documents=uploaded_docs,
         llm_client=pipeline.llm_client,
         llm_provider=(llm_provider or "gemini").strip().lower(),
         llm_model=llm_model,
@@ -272,8 +273,8 @@ def load_sample_document(
         embeddings=ingested.embeddings,
     )
     suggested_questions = generate_suggested_questions(
-        chunks=ws.chunks,
-        documents=ws.documents,
+        chunks=ingested.chunks,
+        documents=[ingested.document],
         llm_client=pipeline.llm_client,
     )
     session_store.set_suggested_questions(session_id, suggested_questions)

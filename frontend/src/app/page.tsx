@@ -62,12 +62,7 @@ export default function LandingPage() {
         {/* Centered Simple Hero */}
         <section className="mx-auto max-w-5xl px-4 pt-14 pb-12 sm:px-6 sm:pt-20 sm:pb-16">
           <div className="animate-fade-in mx-auto max-w-2xl text-center">
-            <div className="inline-flex items-center gap-2 rounded-full border border-sky-500/25 bg-sky-500/10 px-3.5 py-1 font-mono text-[11px] font-medium text-sky-700 dark:border-sky-400/25 dark:bg-sky-400/10 dark:text-sky-300">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.75)]" />
-              <span>Hybrid RAG &middot; FAISS + BM25 &middot; Grounded PDF Q&amp;A</span>
-            </div>
-
-            <h1 className="mt-6 text-4xl font-semibold tracking-tight text-slate-900 dark:text-white sm:text-5xl sm:leading-[1.12]">
+            <h1 className="text-4xl font-semibold tracking-tight text-slate-900 dark:text-white sm:text-5xl sm:leading-[1.12]">
               Ask your PDFs anything.{" "}
               <span className="bg-gradient-to-r from-indigo-600 via-sky-600 to-emerald-600 bg-clip-text text-transparent dark:from-sky-300 dark:via-cyan-200 dark:to-emerald-300">
                 Verify every claim on the exact page.

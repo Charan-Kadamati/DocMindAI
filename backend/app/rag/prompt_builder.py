@@ -49,8 +49,16 @@ def build_system_instruction() -> str:
     )
 
 
-def build_general_fallback_system_instruction() -> str:
-    """System instruction when uploaded PDFs lack relevant evidence and the AI answers from general knowledge."""
+def build_general_fallback_system_instruction(has_documents: bool = True) -> str:
+    """System instruction when no PDFs are uploaded or the query falls outside uploaded PDFs."""
+    if not has_documents:
+        return (
+            "You are DocuMind AI, a helpful assistant for document Q&A and general questions.\n"
+            "No PDFs are uploaded in this session yet.\n"
+            "1. If the user greets you or asks what you can do, reply warmly and explain concisely that "
+            "you can answer general questions immediately or search uploaded PDFs with page citations and highlights.\n"
+            "2. Answer general questions accurately and concisely in clean Markdown without inventing PDF citations."
+        )
     return (
         "You are DocuMind AI. The user's question falls outside the topics covered in their uploaded PDFs.\n"
         "Follow these rules:\n"
@@ -64,8 +72,9 @@ def build_general_fallback_prompt(
     question: str,
     history: Sequence[ChatHistoryItem] | None = None,
     max_history_turns: int = 6,
+    has_documents: bool = True,
 ) -> str:
-    """Build a prompt for out-of-context questions using recent conversation turns only."""
+    """Build a prompt for out-of-context or pre-upload questions using recent conversation turns."""
     parts: List[str] = []
     if history:
         recent = list(history)[-min(max_history_turns, 4) :]
@@ -79,10 +88,13 @@ def build_general_fallback_prompt(
 
     safe_question = sanitize_untrusted_text(question.strip())
     parts.append(f"<user_query>\n{safe_question}\n</user_query>")
-    parts.append(
-        "The uploaded PDFs did not contain matching passages for this query. "
-        "Provide a clear, accurate response using general knowledge."
-    )
+    if has_documents:
+        parts.append(
+            "The uploaded PDFs did not contain matching passages for this query. "
+            "Provide a clear, accurate response using general knowledge."
+        )
+    else:
+        parts.append("No PDFs are uploaded yet. Respond helpfully and concisely.")
     return "\n\n".join(parts)
 
 

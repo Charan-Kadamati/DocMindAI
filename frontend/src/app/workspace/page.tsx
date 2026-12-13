@@ -2,7 +2,7 @@
 
 import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ChatWorkspace } from "@/components/chat-workspace";
+import { ChatWorkspace, type InlineUploadNotice } from "@/components/chat-workspace";
 import { DocumentSidebar } from "@/components/document-sidebar";
 import { HeaderNav } from "@/components/header-nav";
 import { ModelSettingsModal } from "@/components/model-settings-modal";
@@ -80,6 +80,7 @@ function WorkspaceContent() {
 
   const [mobileLeftOpen, setMobileLeftOpen] = useState(false);
   const [isRefreshingSuggestions, setIsRefreshingSuggestions] = useState(false);
+  const [inlineUploadNotices, setInlineUploadNotices] = useState<InlineUploadNotice[]>([]);
 
   const applySessionPayload = useCallback(
     (
@@ -232,11 +233,23 @@ function WorkspaceContent() {
     setIsUploading(true);
     setUploadError(null);
     setUploadWarnings([]);
+    const historyCountAtUpload = history.length;
     try {
       const res = await uploadPdfs(files, chunkSize, chunkOverlap, llmConfig);
       setUploadWarnings(res.warnings);
       if (res.suggested_questions.length > 0) {
         setSuggestedQuestions(res.suggested_questions);
+      }
+      if (historyCountAtUpload > 0 && res.uploaded_documents.length > 0) {
+        setInlineUploadNotices((prev) => [
+          ...prev,
+          {
+            id: `upload-${Date.now()}`,
+            afterMessageCount: historyCountAtUpload,
+            documents: res.uploaded_documents,
+            questions: res.suggested_questions,
+          },
+        ]);
       }
       setSelectedDocIds((prev) => {
         if (prev === null) return null;
@@ -267,8 +280,20 @@ function WorkspaceContent() {
     setIsUploading(true);
     setUploadError(null);
     setUploadWarnings([]);
+    const historyCountAtUpload = history.length;
     try {
       const res = await loadSamplePdf(chunkSize, chunkOverlap);
+      if (historyCountAtUpload > 0 && res.uploaded_documents.length > 0) {
+        setInlineUploadNotices((prev) => [
+          ...prev,
+          {
+            id: `sample-${Date.now()}`,
+            afterMessageCount: historyCountAtUpload,
+            documents: res.uploaded_documents,
+            questions: res.suggested_questions,
+          },
+        ]);
+      }
       setSelectedDocIds((prev) => {
         if (prev === null) return null;
         return [...prev, ...res.uploaded_documents.map((d) => d.document_id)];
@@ -421,6 +446,7 @@ function WorkspaceContent() {
   const handleClearChat = async () => {
     setChatError(null);
     setHighlightedChunkId(null);
+    setInlineUploadNotices([]);
     try {
       await clearConversation();
       setHistory([]);
@@ -438,6 +464,7 @@ function WorkspaceContent() {
     setDockedPdfTarget(null);
     setExpandedPdfTarget(null);
     setSelectedDocIds(null);
+    setInlineUploadNotices([]);
     setRightPanelOpen(false);
     try {
       await resetSession();
@@ -564,6 +591,7 @@ function WorkspaceContent() {
           documents={documents}
           selectedDocIds={selectedDocIds}
           history={history}
+          inlineUploadNotices={inlineUploadNotices}
           suggestedQuestions={suggestedQuestions}
           retrievalMode={retrievalMode}
           isAsking={isAsking}

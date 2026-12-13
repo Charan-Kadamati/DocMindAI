@@ -14,8 +14,10 @@ import {
   FileSearch,
   FileText,
   Loader2,
+  MessageSquare,
   Plus,
   RefreshCw,
+  Sparkles,
   Square,
   X,
 } from "lucide-react";
@@ -23,10 +25,18 @@ import type { ChatHistoryItem, CitationItem, DocumentRecord, RetrievalMode } fro
 import { PipelineInspector } from "./pipeline-inspector";
 import { Button } from "./ui/primitives";
 
+export interface InlineUploadNotice {
+  id: string;
+  afterMessageCount: number;
+  documents: DocumentRecord[];
+  questions: string[];
+}
+
 interface ChatWorkspaceProps {
   documents: DocumentRecord[];
   selectedDocIds?: string[] | null;
   history: ChatHistoryItem[];
+  inlineUploadNotices?: InlineUploadNotice[];
   suggestedQuestions: string[];
   retrievalMode: RetrievalMode;
   isAsking: boolean;
@@ -84,6 +94,7 @@ export function ChatWorkspace({
   documents,
   selectedDocIds = null,
   history,
+  inlineUploadNotices = [],
   suggestedQuestions,
   retrievalMode,
   isAsking,
@@ -166,6 +177,64 @@ export function ChatWorkspace({
     setOpenInspectors((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const renderInlineUploadCard = (notice: InlineUploadNotice) => (
+    <div
+      key={notice.id}
+      data-testid="in-chat-upload-suggestions"
+      className="animate-fade-in rounded-2xl border border-sky-500/25 bg-[var(--surface)]/80 p-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-xs font-semibold text-[var(--foreground)]">
+          <div className="flex h-5 w-5 items-center justify-center rounded bg-zinc-900 text-[9px] font-bold text-white dark:bg-zinc-100 dark:text-zinc-950">
+            DM
+          </div>
+          <span>
+            Indexed {notice.documents.length === 1 ? "new PDF" : `${notice.documents.length} PDFs`}
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {notice.documents.map((doc) => (
+            <button
+              key={doc.document_id}
+              type="button"
+              onClick={() => onPreviewDocument?.(doc)}
+              title={`Preview ${doc.filename}`}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface-elevated)] px-2 py-0.5 text-[11px] text-[var(--foreground)] hover:border-sky-500/40 cursor-pointer"
+            >
+              <FileText className="h-3 w-3 text-sky-600 dark:text-sky-400" />
+              <span className="max-w-[180px] truncate">{doc.filename}</span>
+              <span className="font-mono text-[10px] text-[var(--muted-foreground)]">
+                {doc.page_count}p
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {notice.questions.length > 0 && (
+        <div className="mt-3">
+          <p className="mb-2 text-[11px] font-medium text-[var(--muted-foreground)]">
+            Suggested questions for your uploaded document:
+          </p>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {notice.questions.map((q) => (
+              <button
+                key={q}
+                type="button"
+                disabled={isAsking}
+                onClick={() => void onSendQuestion(q)}
+                className="group flex items-start justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--background)]/75 px-3 py-2.5 text-left text-xs leading-snug text-[var(--foreground)] transition-colors hover:border-sky-500/40 hover:bg-[var(--surface-elevated)] cursor-pointer disabled:opacity-50"
+              >
+                <span className="line-clamp-2">{q}</span>
+                <ArrowUpRight className="mt-0.5 h-3 w-3 shrink-0 text-[var(--muted-foreground)] group-hover:text-sky-600 dark:group-hover:text-sky-400" />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <section
       aria-label="Chat workspace"
@@ -209,10 +278,10 @@ export function ChatWorkspace({
                       void onUploadFiles(files);
                     }
                   }}
-                  className={`rounded-xl border border-dashed px-6 py-7 transition-colors ${
+                  className={`rounded-2xl border p-6 transition-colors ${
                     isDragOver
-                      ? "border-[var(--foreground)] bg-[var(--surface)]"
-                      : "border-[var(--border)] bg-[var(--surface)]/50"
+                      ? "border-sky-500/50 bg-[var(--surface)]"
+                      : "border-[var(--border)] bg-[var(--surface)]/55"
                   }`}
                 >
                   <input
@@ -229,32 +298,54 @@ export function ChatWorkspace({
                       e.target.value = "";
                     }}
                   />
-                  <h1 className="text-base font-semibold tracking-tight text-[var(--foreground)]">
-                    Upload a PDF to start
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-900 text-[11px] font-bold tracking-tighter text-white dark:bg-zinc-100 dark:text-zinc-950">
+                      DM
+                    </div>
+                    <span className="text-xs font-semibold text-[var(--foreground)]">
+                      DocuMind Assistant
+                    </span>
+                  </div>
+
+                  <h1 className="mt-4 text-xl font-semibold tracking-tight text-[var(--foreground)] sm:text-2xl">
+                    Hello! How can I help you today?
                   </h1>
-                  <p className="mt-1.5 text-sm leading-relaxed text-[var(--muted-foreground)]">
-                    Drop PDF files here or choose from your computer to search and cite exact
-                    pages.
+                  <p className="mt-2 max-w-xl text-sm leading-relaxed text-[var(--muted-foreground)]">
+                    Ask me a general question right away, upload PDFs for page-cited answers and
+                    visual highlighting, or explore the bundled handbook.
                   </p>
-                  <div className="mt-4 flex flex-wrap items-center gap-3">
+
+                  <div className="mt-5 flex flex-wrap items-center gap-2.5">
                     {onUploadFiles && (
                       <Button
-                        size="sm"
+                        size="md"
                         variant="primary"
                         disabled={isUploading}
                         onClick={() => emptyFileInputRef.current?.click()}
                       >
                         <Plus className="h-3.5 w-3.5" />
-                        {isUploading ? "Indexing..." : "Add PDF"}
+                        {isUploading ? "Indexing..." : "Upload a PDF"}
                       </Button>
                     )}
                     <button
                       type="button"
                       disabled={isUploading}
                       onClick={() => void onLoadSample()}
-                      className="text-xs font-medium text-[var(--muted-foreground)] underline-offset-4 hover:text-[var(--foreground)] hover:underline cursor-pointer disabled:opacity-50"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface-elevated)] px-3 text-[13px] font-medium text-[var(--foreground)] transition-colors hover:border-sky-500/40 hover:bg-[var(--surface-muted)] cursor-pointer disabled:opacity-50"
                     >
-                      Try sample
+                      <Sparkles className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                      Try sample PDF
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isAsking}
+                      onClick={() =>
+                        void onSendQuestion("Hello! What can you do and how can I use DocuMind AI?")
+                      }
+                      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border)] bg-transparent px-3 text-[13px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--surface-muted)] hover:text-[var(--foreground)] cursor-pointer disabled:opacity-50"
+                    >
+                      <MessageSquare className="h-3.5 w-3.5" />
+                      What can you do?
                     </button>
                   </div>
                 </div>
@@ -262,7 +353,7 @@ export function ChatWorkspace({
                 <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)]/65 p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                      <FileText className="h-4 w-4 text-sky-600 dark:text-sky-400" />
                       <h1 className="text-sm font-semibold tracking-tight text-[var(--foreground)]">
                         Ready to query your {documents.length === 1 ? "document" : "documents"}
                       </h1>
@@ -316,15 +407,13 @@ export function ChatWorkspace({
                 </div>
               )}
 
-              {displayedPrompts.length > 0 && (
+              {documents.length > 0 && displayedPrompts.length > 0 && (
                 <div className="mt-6">
                   <div className="mb-3 flex items-center justify-between">
                     <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
-                      {documents.length > 0 && !documents.every((d) => d.is_sample)
+                      {!documents.every((d) => d.is_sample)
                         ? "Suggested from your PDFs"
-                        : documents.length > 0
-                        ? "Suggested questions"
-                        : "Example sample questions"}
+                        : "Suggested questions"}
                     </span>
                     {documents.length > 0 && onRefreshSuggestions && (
                       <button
@@ -362,14 +451,20 @@ export function ChatWorkspace({
             </div>
           ) : (
             <div className="space-y-9">
-              {history.map((msg) => {
+              {history.map((msg, msgIdx) => {
+                const anchoredNotices = inlineUploadNotices.filter(
+                  (n) => n.afterMessageCount === msgIdx
+                );
                 if (msg.role === "user") {
                   return (
-                    <div key={msg.id} className="flex justify-end">
-                      <div className="max-w-[82%] rounded-2xl bg-[var(--surface-muted)] px-4 py-2.5 text-[14px] leading-relaxed text-[var(--foreground)]">
-                        {msg.content}
+                    <React.Fragment key={msg.id}>
+                      {anchoredNotices.map(renderInlineUploadCard)}
+                      <div className="flex justify-end">
+                        <div className="max-w-[82%] rounded-2xl bg-[var(--surface-muted)] px-4 py-2.5 text-[14px] leading-relaxed text-[var(--foreground)]">
+                          {msg.content}
+                        </div>
                       </div>
-                    </div>
+                    </React.Fragment>
                   );
                 }
 
@@ -389,7 +484,9 @@ export function ChatWorkspace({
                 const renderedContent = linkifyInlineCitations(msg.content);
 
                 return (
-                  <article key={msg.id} className="group space-y-2.5">
+                  <React.Fragment key={msg.id}>
+                    {anchoredNotices.map(renderInlineUploadCard)}
+                    <article className="group space-y-2.5">
                     <div className="flex items-center gap-2 text-[11px] text-[var(--muted-foreground)]">
                       <span className="font-medium text-[var(--foreground)]">DocuMind</span>
                       {msg.telemetry?.retrieval_config.llm_model && (
@@ -400,12 +497,13 @@ export function ChatWorkspace({
                       )}
                     </div>
 
-                    {msg.insufficient_evidence && (
-                      <div className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700 dark:text-amber-300">
-                        <AlertTriangle className="h-3.5 w-3.5" />
-                        Not in uploaded PDF &middot; General AI answer
-                      </div>
-                    )}
+                    {msg.insufficient_evidence &&
+                      (msg.telemetry ? msg.telemetry.indexed_vectors > 0 : documents.length > 0) && (
+                        <div className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700 dark:text-amber-300">
+                          <AlertTriangle className="h-3.5 w-3.5" />
+                          Not in uploaded PDF &middot; General AI answer
+                        </div>
+                      )}
 
                     <div className="text-[14.5px] leading-7 text-[var(--foreground)]">
                       {isStreamingMsg && !msg.content ? (
@@ -628,9 +726,14 @@ export function ChatWorkspace({
                     {msg.telemetry && inspectorOpen && (
                       <PipelineInspector telemetry={msg.telemetry} />
                     )}
-                  </article>
+                    </article>
+                  </React.Fragment>
                 );
               })}
+
+              {inlineUploadNotices
+                .filter((n) => n.afterMessageCount >= history.length)
+                .map(renderInlineUploadCard)}
 
               {isAsking && !history.some((m) => m.id.startsWith("streaming-")) && (
                 <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
@@ -698,7 +801,7 @@ export function ChatWorkspace({
               placeholder={
                 documents.length > 0
                   ? "Ask a question about your PDFs... (Press / to focus)"
-                  : "Upload a PDF or load the sample document first..."
+                  : "Say hello, ask anything, or upload a PDF on the left... (Press / to focus)"
               }
               aria-label="Ask a question about your documents"
               className="max-h-36 flex-1 resize-none overflow-y-auto bg-transparent py-1 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none"

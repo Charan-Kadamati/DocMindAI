@@ -9,11 +9,12 @@ import {
   Eye,
   FileText,
   Loader2,
-  Plus,
   RotateCcw,
   SlidersHorizontal,
+  Sparkles,
   Square,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import type { DocumentRecord, RetrievalMode } from "@/lib/types";
@@ -127,11 +128,14 @@ export function DocumentSidebar({
       )}
     >
       {/* Flat Sidebar Header */}
-      <div className="flex h-11 shrink-0 items-center justify-between px-4">
-        <span className="text-xs font-medium text-[var(--foreground)]">Documents</span>
+      <div className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border)] px-4">
+        <span className="text-xs font-semibold tracking-tight text-[var(--foreground)]">
+          Documents
+        </span>
         <div className="flex items-center gap-2">
-          <span className="font-mono text-[11px] tabular-nums text-[var(--muted-foreground)]">
-            {documents.length} &middot; {totalPages}p &middot; {indexedVectors} vecs
+          <span className="rounded bg-[var(--background)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--muted-foreground)] border border-[var(--border)]">
+            {documents.length} {documents.length === 1 ? "PDF" : "PDFs"} &middot; {totalPages}p
+            {indexedVectors > 0 ? ` · ${indexedVectors} vecs` : ""}
           </span>
           {onCloseMobile && (
             <Button
@@ -147,9 +151,9 @@ export function DocumentSidebar({
         </div>
       </div>
 
-      <div className="flex-1 space-y-5 overflow-y-auto px-3 pb-3">
-        {/* Upload Action + Multi-Stage Status + Quiet Sample Action */}
-        <div className="space-y-2 px-1">
+      <div className="flex-1 space-y-5 overflow-y-auto px-3 pt-3 pb-3">
+        {/* Clean Interactive Upload Card */}
+        <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--background)]/65 p-3 transition-colors hover:border-sky-500/45">
           <input
             ref={inputRef}
             type="file"
@@ -158,33 +162,33 @@ export function DocumentSidebar({
             className="hidden"
             onChange={(e) => void handleFiles(e.target.files)}
           />
-          <Button
-            variant="primary"
-            size="md"
+          <button
+            type="button"
             disabled={isUploading}
             onClick={() => inputRef.current?.click()}
-            className="w-full justify-center"
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-xs font-medium text-[var(--foreground)] shadow-2xs transition-colors hover:border-sky-500/40 hover:bg-[var(--surface-muted)] cursor-pointer disabled:opacity-50"
           >
             {isUploading ? (
               <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                {UPLOAD_STAGE_LABELS[uploadStageIdx]}
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-500" />
+                <span>{UPLOAD_STAGE_LABELS[uploadStageIdx]}</span>
               </>
             ) : (
               <>
-                <Plus className="h-3.5 w-3.5" />
-                Add PDF
+                <Upload className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                <span>Upload PDFs</span>
               </>
             )}
-          </Button>
-          <div className="flex items-center justify-between text-[11px] text-[var(--muted-foreground)]">
-            <span>Drop anywhere &middot; max 15 MB</span>
+          </button>
+          <div className="mt-2.5 flex items-center justify-between px-0.5 text-[11px] text-[var(--muted-foreground)]">
+            <span>Drop anywhere &middot; 15 MB</span>
             <button
               type="button"
               disabled={isUploading}
               onClick={() => void onLoadSample()}
-              className="font-medium text-[var(--foreground)]/80 hover:text-[var(--foreground)] hover:underline cursor-pointer disabled:opacity-45"
+              className="inline-flex items-center gap-1 font-medium text-sky-600 hover:underline dark:text-sky-400 cursor-pointer disabled:opacity-45"
             >
+              <Sparkles className="h-3 w-3" />
               Try sample
             </button>
           </div>
@@ -238,9 +242,9 @@ export function DocumentSidebar({
           </div>
 
           {documents.length === 0 ? (
-            <p className="px-1 py-3 text-xs text-[var(--muted-foreground)]">
-              No PDFs in this session yet.
-            </p>
+            <div className="rounded-lg border border-[var(--border)] bg-[var(--background)]/40 px-3 py-3 text-xs leading-relaxed text-[var(--muted-foreground)]">
+              No documents indexed yet. Upload PDFs above or load the sample handbook to enable grounded citations.
+            </div>
           ) : (
             <ul className="space-y-0.5">
               {documents.map((doc) => {
@@ -267,7 +271,7 @@ export function DocumentSidebar({
                         className="mt-0.5 shrink-0 text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
                       >
                         {isChecked ? (
-                          <CheckSquare className="h-3.5 w-3.5 text-[var(--foreground)]" />
+                          <CheckSquare className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
                         ) : (
                           <Square className="h-3.5 w-3.5" />
                         )}
@@ -387,7 +391,7 @@ export function DocumentSidebar({
                     }
                   }}
                   aria-label="Chunk size in tokens"
-                  className="w-full accent-zinc-900 dark:accent-zinc-100"
+                  className="w-full accent-sky-600 dark:accent-sky-400"
                 />
               </div>
 
@@ -404,7 +408,7 @@ export function DocumentSidebar({
                   value={chunkOverlap}
                   onChange={(e) => onChangeChunkOverlap(Number(e.target.value))}
                   aria-label="Chunk overlap in tokens"
-                  className="w-full accent-zinc-900 dark:accent-zinc-100"
+                  className="w-full accent-sky-600 dark:accent-sky-400"
                 />
               </div>
 
@@ -421,7 +425,7 @@ export function DocumentSidebar({
                   value={topK}
                   onChange={(e) => onChangeTopK(Number(e.target.value))}
                   aria-label="Top K retrieved chunks"
-                  className="w-full accent-zinc-900 dark:accent-zinc-100"
+                  className="w-full accent-sky-600 dark:accent-sky-400"
                 />
               </div>
             </div>
