@@ -61,18 +61,22 @@ export function PdfPageViewer({ target, compact = false, onExpand }: PdfPageView
     let cancelled = false;
     let createdUrl: string | null = null;
 
+    const docId = target.documentId;
+    const excerpt = target.highlightExcerpt;
+    const expectedMatchPage = target.pageNumber;
+
     const loadPage = async () => {
       setIsLoading(true);
       setError(null);
       try {
         const shouldHighlight =
           highlightEnabled &&
-          Boolean(target.highlightExcerpt) &&
-          pageNumber === target.pageNumber;
+          Boolean(excerpt) &&
+          pageNumber === expectedMatchPage;
         const url = await fetchPdfPageBlobUrl(
-          target.documentId,
+          docId,
           pageNumber,
-          shouldHighlight ? target.highlightExcerpt : undefined
+          shouldHighlight ? excerpt : undefined
         );
         if (cancelled) {
           URL.revokeObjectURL(url);
@@ -99,7 +103,7 @@ export function PdfPageViewer({ target, compact = false, onExpand }: PdfPageView
         URL.revokeObjectURL(createdUrl);
       }
     };
-  }, [target, pageNumber, highlightEnabled]);
+  }, [target.documentId, target.highlightExcerpt, target.pageNumber, pageNumber, highlightEnabled]);
 
   const isMatchedPage =
     Boolean(target.highlightExcerpt) && pageNumber === target.pageNumber;

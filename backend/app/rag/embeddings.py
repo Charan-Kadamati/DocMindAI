@@ -3,19 +3,27 @@
 from __future__ import annotations
 
 import threading
+from collections import OrderedDict
 from typing import Sequence
 
 import numpy as np
 from sentence_transformers import SentenceTransformer
 
+try:
+    import torch
+except ImportError:  # pragma: no cover - sentence-transformers depends on torch
+    torch = None
+
 
 class EmbeddingService:
-    """Thread-safe wrapper around SentenceTransformer (all-MiniLM-L6-v2)."""
+    """Thread-safe wrapper around SentenceTransformer (all-MiniLM-L6-v2) with query caching."""
 
-    def __init__(self, model_name: str = "all-MiniLM-L6-v2") -> None:
+    def __init__(self, model_name: str = "all-MiniLM-L6-v2", query_cache_size: int = 128) -> None:
         self.model_name = model_name
         self._model: SentenceTransformer | None = None
         self._lock = threading.Lock()
+        self._query_cache: OrderedDict[str, np.ndarray] = OrderedDict()
+        self._query_cache_size = max(0, query_cache_size)
 
     @property
     def is_loaded(self) -> bool:
@@ -47,14 +55,38 @@ class EmbeddingService:
             return np.zeros((0, self.dimension), dtype=np.float32)
 
         model = self._get_model()
-        vectors = model.encode(
-            list(texts),
-            convert_to_numpy=True,
-            normalize_embeddings=True,
-            show_progress_bar=False,
-        )
+        if torch is not None:
+            with torch.inference_mode():
+                vectors = model.encode(
+                    list(texts),
+                    convert_to_numpy=True,
+                    normalize_embeddings=True,
+                    show_progress_bar=False,
+                )
+        else:
+            vectors = model.encode(
+                list(texts),
+                convert_to_numpy=True,
+                normalize_embeddings=True,
+                show_progress_bar=False,
+            )
         return np.asarray(vectors, dtype=np.float32)
 
     def embed_query(self, query: str) -> np.ndarray:
         """Encode a single user query into an L2-normalized float32 vector of shape (1, D)."""
-        return self.embed_texts([query])
+        cache_key = " ".join(query.split())
+        if self._query_cache_size > 0 and cache_key:
+            with self._lock:
+                cached = self._query_cache.get(cache_key)
+                if cached is not None:
+                    self._query_cache.move_to_end(cache_key)
+                    return cached.copy()
+
+        vec = self.embed_texts([query])
+        if self._query_cache_size > 0 and cache_key:
+            with self._lock:
+                self._query_cache[cache_key] = vec
+                self._query_cache.move_to_end(cache_key)
+                while len(self._query_cache) > self._query_cache_size:
+                    self._query_cache.popitem(last=False)
+        return vec.copy()

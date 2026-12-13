@@ -324,7 +324,7 @@ export async function askQuestionStream(
   }
 
   if (!response.body) {
-    return askQuestion(question, topK, retrievalMode, llmConfig);
+    return askQuestion(question, topK, retrievalMode, llmConfig, options?.documentIds);
   }
 
   const reader = response.body.getReader();

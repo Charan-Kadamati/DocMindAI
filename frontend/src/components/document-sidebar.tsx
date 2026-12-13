@@ -232,7 +232,7 @@ export function DocumentSidebar({
               </button>
             ) : (
               <span className="font-mono text-[11px] tabular-nums text-[var(--muted-foreground)]">
-                {totalChunks} chunks
+                {totalChunks} {totalChunks === 1 ? "chunk" : "chunks"}
               </span>
             )}
           </div>
@@ -287,7 +287,8 @@ export function DocumentSidebar({
                         </span>
                       </button>
                       <div className="mt-0.5 pl-5 font-mono text-[10px] tabular-nums text-[var(--muted-foreground)]">
-                        {doc.page_count}p &middot; {doc.chunk_count} chunks &middot;{" "}
+                        {doc.page_count}p &middot; {doc.chunk_count}{" "}
+                        {doc.chunk_count === 1 ? "chunk" : "chunks"} &middot;{" "}
                         {formatBytes(doc.file_size_bytes)}
                         {doc.is_sample ? " · sample" : ""}
                       </div>

@@ -68,11 +68,11 @@ export function HeaderNav({
 
         <span className="hidden h-4 w-px bg-[var(--border)] sm:block" aria-hidden="true" />
 
-        <nav aria-label="Primary" className="flex items-center gap-1">
+        <nav aria-label="Primary" className="flex items-center gap-0.5 sm:gap-1">
           <Link
             href="/"
             className={cn(
-              "rounded-md px-2.5 py-1 text-xs font-medium",
+              "whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium sm:px-2.5",
               pathname === "/"
                 ? "bg-[var(--surface-muted)] text-[var(--foreground)]"
                 : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
@@ -83,7 +83,7 @@ export function HeaderNav({
           <Link
             href="/workspace"
             className={cn(
-              "rounded-md px-2.5 py-1 text-xs font-medium",
+              "whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium sm:px-2.5",
               pathname === "/workspace"
                 ? "bg-[var(--surface-muted)] text-[var(--foreground)]"
                 : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
@@ -94,7 +94,7 @@ export function HeaderNav({
           <Link
             href="/how-it-works"
             className={cn(
-              "rounded-md px-2.5 py-1 text-xs font-medium",
+              "whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium sm:px-2.5",
               pathname === "/how-it-works"
                 ? "bg-[var(--surface-muted)] text-[var(--foreground)]"
                 : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"

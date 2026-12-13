@@ -42,6 +42,7 @@ function WorkspaceContent() {
   const searchParams = useSearchParams();
   const autoSampleRequested = searchParams.get("sample") === "1";
   const autoSampleDoneRef = useRef(false);
+  const initialChunkRef = useRef({ chunkSize: 500, chunkOverlap: 100 });
   const abortControllerRef = useRef<AbortController | null>(null);
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -92,7 +93,7 @@ function WorkspaceContent() {
         const valid = prev.filter((id) =>
           sessionData.documents.some((doc) => doc.document_id === id)
         );
-        return valid.length === sessionData.documents.length ? null : valid;
+        return valid.length === 0 || valid.length === sessionData.documents.length ? null : valid;
       });
       setTotalPages(sessionData.total_pages);
       setTotalChunks(sessionData.total_chunks);
@@ -140,11 +141,13 @@ function WorkspaceContent() {
     let active = true;
 
     const loadInitialState = async () => {
+      let hasSavedConfig = false;
       try {
         const savedRaw = window.sessionStorage.getItem(LLM_SESSION_STORAGE_KEY);
         if (savedRaw) {
           const parsed = JSON.parse(savedRaw) as Partial<LLMConfig>;
           if (parsed.provider) {
+            hasSavedConfig = true;
             setLlmConfig({
               provider: parsed.provider,
               model: parsed.model || DEFAULT_LLM_CONFIG.model,
@@ -165,13 +168,24 @@ function WorkspaceContent() {
         ]);
         if (!active) return;
 
+        if (!hasSavedConfig && healthData?.llm_model) {
+          setLlmConfig((prev) =>
+            prev.provider === "gemini" && !prev.customApiKey
+              ? { ...prev, model: healthData.llm_model }
+              : prev
+          );
+        }
+
         if (
           autoSampleRequested &&
           !autoSampleDoneRef.current &&
           sessionData.documents.length === 0
         ) {
           autoSampleDoneRef.current = true;
-          await loadSamplePdf(chunkSize, chunkOverlap);
+          await loadSamplePdf(
+            initialChunkRef.current.chunkSize,
+            initialChunkRef.current.chunkOverlap
+          );
           const refreshed = await fetchSessionState();
           if (active) {
             applySessionPayload(refreshed, sampleData, healthData);
@@ -190,7 +204,7 @@ function WorkspaceContent() {
     return () => {
       active = false;
     };
-  }, [applySessionPayload, autoSampleRequested, chunkOverlap, chunkSize]);
+  }, [applySessionPayload, autoSampleRequested]);
 
   const handleSaveLlmConfig = (next: LLMConfig) => {
     setLlmConfig(next);
@@ -301,7 +315,7 @@ function WorkspaceContent() {
     abortControllerRef.current?.abort();
   };
 
-  const handleSendQuestion = async (question: string) => {
+  const handleSendQuestion = async (question: string): Promise<boolean> => {
     setIsAsking(true);
     setChatError(null);
     setHighlightedChunkId(null);
@@ -332,6 +346,7 @@ function WorkspaceContent() {
     const previousHistory = history;
     setHistory([...previousHistory, optimisticUserMsg, streamingAssistantMsg]);
 
+    let succeeded = true;
     try {
       const res = await askQuestionStream(
         question,
@@ -390,6 +405,7 @@ function WorkspaceContent() {
             )
         );
       } else {
+        succeeded = false;
         setHistory(previousHistory);
         setChatError(err instanceof Error ? err.message : "Failed to generate answer.");
       }
@@ -399,6 +415,7 @@ function WorkspaceContent() {
       }
       setIsAsking(false);
     }
+    return succeeded;
   };
 
   const handleClearChat = async () => {
@@ -545,6 +562,7 @@ function WorkspaceContent() {
         {/* Central Chat Area */}
         <ChatWorkspace
           documents={documents}
+          selectedDocIds={selectedDocIds}
           history={history}
           suggestedQuestions={suggestedQuestions}
           retrievalMode={retrievalMode}
@@ -552,11 +570,22 @@ function WorkspaceContent() {
           isUploading={isUploading}
           isRefreshingSuggestions={isRefreshingSuggestions}
           chatError={chatError}
+          onDismissChatError={() => setChatError(null)}
           onSendQuestion={handleSendQuestion}
           onStopStreaming={handleStopStreaming}
           onClearChat={handleClearChat}
           onLoadSample={handleLoadSample}
           onUploadFiles={handleUploadFiles}
+          onPreviewDocument={(doc) => {
+            setDockedPdfTarget({
+              documentId: doc.document_id,
+              filename: doc.filename,
+              pageNumber: 1,
+              pageCount: doc.page_count,
+            });
+            setRightPanelTab("pdf");
+            setRightPanelOpen(true);
+          }}
           onRefreshSuggestions={handleRefreshSuggestions}
           onOpenModelModal={() => setModelModalOpen(true)}
           onSelectCitations={(citations, note, chunkId) => {

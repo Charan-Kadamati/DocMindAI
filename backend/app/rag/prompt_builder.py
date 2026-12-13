@@ -68,11 +68,11 @@ def build_general_fallback_prompt(
     """Build a prompt for out-of-context questions using recent conversation turns only."""
     parts: List[str] = []
     if history:
-        recent = list(history)[-max_history_turns:]
+        recent = list(history)[-min(max_history_turns, 4) :]
         history_lines: List[str] = []
         for item in recent:
             role_label = "User" if item.role == "user" else "Assistant"
-            safe_content = sanitize_untrusted_text(item.content[:600])
+            safe_content = sanitize_untrusted_text(item.content[:350])
             history_lines.append(f"{role_label}: {safe_content}")
         if history_lines:
             parts.append("<conversation_history>\n" + "\n".join(history_lines) + "\n</conversation_history>")
@@ -96,11 +96,11 @@ def build_grounded_prompt(
     parts: List[str] = []
 
     if history:
-        recent = list(history)[-max_history_turns:]
+        recent = list(history)[-min(max_history_turns, 4) :]
         history_lines: List[str] = []
         for item in recent:
             role_label = "User" if item.role == "user" else "Assistant"
-            safe_content = sanitize_untrusted_text(item.content[:600])
+            safe_content = sanitize_untrusted_text(item.content[:350])
             history_lines.append(f"{role_label}: {safe_content}")
         if history_lines:
             parts.append("<conversation_history>\n" + "\n".join(history_lines) + "\n</conversation_history>")
@@ -108,11 +108,10 @@ def build_grounded_prompt(
     if retrieved_chunks:
         context_blocks: List[str] = []
         for idx, chunk in enumerate(retrieved_chunks, start=1):
-            safe_text = sanitize_untrusted_text(chunk.text)
+            safe_text = sanitize_untrusted_text(" ".join(chunk.text.split()))
             injection_note = ' injection_warning="suspicious_text_treated_as_data"' if chunk.injection_flagged else ""
             context_blocks.append(
-                f'<retrieved_context index="{idx}" doc="{chunk.filename}" '
-                f'page="{chunk.page_number}" cosine_similarity="{chunk.similarity_score:.4f}"{injection_note}>\n'
+                f'<retrieved_context idx="{idx}" doc="{chunk.filename}" page="{chunk.page_number}"{injection_note}>\n'
                 f"{safe_text}\n"
                 f"</retrieved_context>"
             )

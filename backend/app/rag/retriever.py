@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Dict, List, Sequence
+from typing import Dict, List, Sequence, Tuple
 
 from ..models.schemas import ChunkRecord, RetrievedChunk
 from .embeddings import EmbeddingService
@@ -47,8 +49,29 @@ class RetrievalResult:
 class DocumentRetriever:
     """Embeds queries and retrieves top-k chunks via Hybrid (FAISS + BM25 RRF) or Semantic search."""
 
-    def __init__(self, embedding_service: EmbeddingService) -> None:
+    def __init__(self, embedding_service: EmbeddingService, bm25_cache_size: int = 32) -> None:
         self.embedding_service = embedding_service
+        self._bm25_cache: OrderedDict[Tuple[str, ...], BM25LexicalIndex] = OrderedDict()
+        self._bm25_cache_size = max(0, bm25_cache_size)
+        self._cache_lock = threading.Lock()
+
+    def _get_bm25_index(self, records: Sequence[ChunkRecord]) -> BM25LexicalIndex:
+        key = tuple(chunk.chunk_id for chunk in records)
+        if self._bm25_cache_size > 0 and key:
+            with self._cache_lock:
+                cached = self._bm25_cache.get(key)
+                if cached is not None:
+                    self._bm25_cache.move_to_end(key)
+                    return cached
+
+        built = BM25LexicalIndex(records)
+        if self._bm25_cache_size > 0 and key:
+            with self._cache_lock:
+                self._bm25_cache[key] = built
+                self._bm25_cache.move_to_end(key)
+                while len(self._bm25_cache) > self._bm25_cache_size:
+                    self._bm25_cache.popitem(last=False)
+        return built
 
     def retrieve(
         self,
@@ -116,7 +139,7 @@ class DocumentRetriever:
                     if chunk.document_id in allowed_set
                 ]
                 scoped_records = [chunk for _, chunk in scoped_pairs]
-                bm25_index = BM25LexicalIndex(scoped_records)
+                bm25_index = self._get_bm25_index(scoped_records)
                 raw_bm25 = bm25_index.search(query, top_k=min(len(scoped_records), max(top_k * 4, 25)))
                 bm25_hits = [
                     BM25Hit(
@@ -128,7 +151,7 @@ class DocumentRetriever:
                     for h in raw_bm25
                 ]
             else:
-                bm25_index = BM25LexicalIndex(chunk_records)
+                bm25_index = self._get_bm25_index(chunk_records)
                 bm25_hits = bm25_index.search(query, top_k=candidate_depth)
             bm25_map = {h.chunk_index: h for h in bm25_hits}
             bm25_ranks = {h.chunk_index: rank for rank, h in enumerate(bm25_hits, start=1)}

@@ -12,10 +12,12 @@ import {
   Copy,
   Eraser,
   FileSearch,
+  FileText,
   Loader2,
   Plus,
   RefreshCw,
   Square,
+  X,
 } from "lucide-react";
 import type { ChatHistoryItem, CitationItem, DocumentRecord, RetrievalMode } from "@/lib/types";
 import { PipelineInspector } from "./pipeline-inspector";
@@ -23,6 +25,7 @@ import { Button } from "./ui/primitives";
 
 interface ChatWorkspaceProps {
   documents: DocumentRecord[];
+  selectedDocIds?: string[] | null;
   history: ChatHistoryItem[];
   suggestedQuestions: string[];
   retrievalMode: RetrievalMode;
@@ -30,11 +33,13 @@ interface ChatWorkspaceProps {
   isUploading?: boolean;
   isRefreshingSuggestions?: boolean;
   chatError: string | null;
-  onSendQuestion: (question: string) => Promise<void>;
+  onDismissChatError?: () => void;
+  onSendQuestion: (question: string) => Promise<boolean>;
   onStopStreaming?: () => void;
   onClearChat: () => Promise<void>;
   onLoadSample: () => Promise<void>;
   onUploadFiles?: (files: File[]) => Promise<void>;
+  onPreviewDocument?: (doc: DocumentRecord) => void;
   onRefreshSuggestions?: () => Promise<void>;
   onOpenModelModal?: () => void;
   onSelectCitations: (citations: CitationItem[], note?: string, chunkId?: string) => void;
@@ -77,6 +82,7 @@ function findMatchingCitation(
 
 export function ChatWorkspace({
   documents,
+  selectedDocIds = null,
   history,
   suggestedQuestions,
   retrievalMode,
@@ -84,11 +90,13 @@ export function ChatWorkspace({
   isUploading = false,
   isRefreshingSuggestions = false,
   chatError,
+  onDismissChatError,
   onSendQuestion,
   onStopStreaming,
   onClearChat,
   onLoadSample,
   onUploadFiles,
+  onPreviewDocument,
   onRefreshSuggestions,
   onOpenModelModal,
   onSelectCitations,
@@ -138,7 +146,10 @@ export function ChatWorkspace({
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
     }
-    await onSendQuestion(trimmed);
+    const ok = await onSendQuestion(trimmed);
+    if (!ok) {
+      setInput((curr) => (curr.trim() ? curr : trimmed));
+    }
   };
 
   const handleCopy = async (id: string, text: string) => {
@@ -248,23 +259,66 @@ export function ChatWorkspace({
                   </div>
                 </div>
               ) : (
-                <div className="border-b border-[var(--border)] pb-4">
-                  <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--muted-foreground)]">
-                    {documents.length === 1
-                      ? "Indexed document"
-                      : `${documents.length} indexed documents`}
-                  </p>
-                  <h1 className="mt-1 truncate text-base font-semibold tracking-tight text-[var(--foreground)]">
-                    {documents.length === 1
-                      ? documents[0].filename
-                      : documents.map((d) => d.filename).join(", ")}
-                  </h1>
+                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)]/65 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                      <h1 className="text-sm font-semibold tracking-tight text-[var(--foreground)]">
+                        Ready to query your {documents.length === 1 ? "document" : "documents"}
+                      </h1>
+                    </div>
+                    <span className="font-mono text-[11px] tabular-nums text-[var(--muted-foreground)]">
+                      {selectedDocIds === null
+                        ? `${documents.length} ${documents.length === 1 ? "PDF" : "PDFs"}`
+                        : `${selectedDocIds.length} of ${documents.length} active`}{" "}
+                      &middot; {documents.reduce((acc, d) => acc + d.page_count, 0)}p &middot;{" "}
+                      {(() => {
+                        const c = documents.reduce((acc, d) => acc + d.chunk_count, 0);
+                        return `${c} ${c === 1 ? "chunk" : "chunks"}`;
+                      })()}
+                    </span>
+                  </div>
+
+                  {/* Interactive per-document pills instead of a truncated comma-joined line */}
+                  <div className="mt-3.5 flex flex-wrap gap-2">
+                    {documents.map((doc) => {
+                      const isIncluded =
+                        selectedDocIds === null || selectedDocIds.includes(doc.document_id);
+                      return (
+                        <button
+                          key={doc.document_id}
+                          type="button"
+                          onClick={() => onPreviewDocument?.(doc)}
+                          title={`Open ${doc.filename} in PDF viewer`}
+                          className={`group inline-flex max-w-full items-center gap-2 rounded-lg border px-3 py-1.5 text-left text-xs transition-colors cursor-pointer ${
+                            isIncluded
+                              ? "border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--foreground)] hover:border-sky-500/40 dark:hover:border-sky-400/35"
+                              : "border-dashed border-[var(--border)] bg-transparent text-[var(--muted-foreground)] opacity-60 hover:opacity-100"
+                          }`}
+                        >
+                          <FileText
+                            className={`h-3.5 w-3.5 shrink-0 ${
+                              isIncluded
+                                ? "text-sky-600 dark:text-sky-400"
+                                : "text-[var(--muted-foreground)]"
+                            }`}
+                          />
+                          <span className="max-w-[230px] truncate font-medium sm:max-w-[280px]">
+                            {doc.filename}
+                          </span>
+                          <span className="shrink-0 rounded bg-[var(--surface-muted)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--muted-foreground)]">
+                            {doc.page_count}p
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 
               {displayedPrompts.length > 0 && (
-                <div className="mt-7">
-                  <div className="mb-2 flex items-center justify-between">
+                <div className="mt-6">
+                  <div className="mb-3 flex items-center justify-between">
                     <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
                       {documents.length > 0 && !documents.every((d) => d.is_sample)
                         ? "Suggested from your PDFs"
@@ -277,7 +331,7 @@ export function ChatWorkspace({
                         type="button"
                         onClick={() => void onRefreshSuggestions()}
                         disabled={isRefreshingSuggestions || isAsking}
-                        className="inline-flex items-center gap-1 text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)] cursor-pointer disabled:opacity-50"
                       >
                         <RefreshCw
                           className={`h-3 w-3 ${isRefreshingSuggestions ? "animate-spin" : ""}`}
@@ -286,17 +340,20 @@ export function ChatWorkspace({
                       </button>
                     )}
                   </div>
-                  <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
+                  <div
+                    data-testid="suggested-questions-grid"
+                    className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+                  >
                     {displayedPrompts.map((q) => (
                       <button
                         key={q}
                         type="button"
                         disabled={isAsking}
                         onClick={() => void onSendQuestion(q)}
-                        className="flex w-full items-center justify-between gap-3 py-2.5 text-left text-[13px] text-[var(--foreground)] hover:text-[var(--muted-foreground)] cursor-pointer disabled:opacity-50"
+                        className="group flex items-start justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)]/70 p-3.5 text-left text-[13px] leading-snug text-[var(--foreground)] transition-all hover:border-sky-500/40 hover:bg-[var(--surface)] dark:hover:border-sky-400/35 cursor-pointer disabled:opacity-50"
                       >
-                        <span>{q}</span>
-                        <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[var(--muted-foreground)]" />
+                        <span className="line-clamp-3">{q}</span>
+                        <ArrowUpRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--muted-foreground)] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-sky-600 dark:group-hover:text-sky-400" />
                       </button>
                     ))}
                   </div>
@@ -526,7 +583,8 @@ export function ChatWorkspace({
                             className="inline-flex items-center gap-1 text-[11px] hover:text-[var(--foreground)] cursor-pointer"
                           >
                             <FileSearch className="h-3.5 w-3.5" />
-                            {msg.citations.length} sources
+                            {msg.citations.length}{" "}
+                            {msg.citations.length === 1 ? "source" : "sources"}
                           </button>
                         )}
 
@@ -598,11 +656,23 @@ export function ChatWorkspace({
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>{chatError}</span>
             </div>
-            {onOpenModelModal && /api key|gemini_api_key|model settings/i.test(chatError) && (
-              <Button size="sm" variant="secondary" onClick={onOpenModelModal}>
-                Open Model &amp; API Key
-              </Button>
-            )}
+            <div className="flex items-center gap-2">
+              {onOpenModelModal && /api key|gemini_api_key|model settings/i.test(chatError) && (
+                <Button size="sm" variant="secondary" onClick={onOpenModelModal}>
+                  Open Model &amp; API Key
+                </Button>
+              )}
+              {onDismissChatError && (
+                <button
+                  type="button"
+                  onClick={onDismissChatError}
+                  aria-label="Dismiss chat error"
+                  className="rounded p-1 opacity-70 hover:opacity-100 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}

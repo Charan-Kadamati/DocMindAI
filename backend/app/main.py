@@ -68,15 +68,21 @@ def create_app(
         if removed:
             logger.info("Cleaned up %d expired session(s) on startup.", removed)
 
-        if not emb.is_loaded:
-            def _warmup_embeddings() -> None:
-                try:
-                    emb._get_model()
-                    logger.info("Preloaded embedding model '%s' in background.", emb.model_name)
-                except Exception as exc:
-                    logger.warning("Background embedding warmup skipped: %s", exc)
+        if not emb.is_loaded or llm.is_configured:
+            def _warmup_services() -> None:
+                if not emb.is_loaded:
+                    try:
+                        emb._get_model()
+                        logger.info("Preloaded embedding model '%s' in background.", emb.model_name)
+                    except Exception as exc:
+                        logger.warning("Background embedding warmup skipped: %s", exc)
+                if llm.is_configured:
+                    try:
+                        llm._get_gemini_client()
+                    except Exception as exc:
+                        logger.debug("Gemini client pre-init skipped: %s", exc)
 
-            threading.Thread(target=_warmup_embeddings, name="emb-warmup", daemon=True).start()
+            threading.Thread(target=_warmup_services, name="service-warmup", daemon=True).start()
         yield
 
     app = FastAPI(
