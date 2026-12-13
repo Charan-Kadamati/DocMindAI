@@ -5,6 +5,7 @@ import {
   AlertCircle,
   ChevronDown,
   ChevronRight,
+  Eye,
   FileText,
   Loader2,
   RotateCcw,
@@ -33,6 +34,7 @@ interface DocumentSidebarProps {
   onUploadFiles: (files: File[]) => Promise<void>;
   onLoadSample: () => Promise<void>;
   onDeleteDocument: (docId: string) => Promise<void>;
+  onPreviewDocument?: (doc: DocumentRecord) => void;
   onResetSession: () => Promise<void>;
   isUploading: boolean;
   uploadError: string | null;
@@ -57,6 +59,7 @@ export function DocumentSidebar({
   onUploadFiles,
   onLoadSample,
   onDeleteDocument,
+  onPreviewDocument,
   onResetSession,
   isUploading,
   uploadError,
@@ -207,31 +210,46 @@ export function DocumentSidebar({
           ) : (
             <ul className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)] bg-[var(--surface-elevated)]">
               {documents.map((doc) => (
-                <li key={doc.document_id} className="group flex items-start justify-between gap-2 px-3 py-2.5">
+                <li key={doc.document_id} className="group flex items-start justify-between gap-1.5 px-3 py-2.5">
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onPreviewDocument?.(doc)}
+                      className="flex w-full items-center gap-1.5 text-left cursor-pointer hover:underline"
+                      title={`Preview ${doc.filename}`}
+                    >
                       <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--muted-foreground)]" />
-                      <span
-                        className="truncate text-xs font-medium text-[var(--foreground)]"
-                        title={doc.filename}
-                      >
+                      <span className="truncate text-xs font-medium text-[var(--foreground)]">
                         {doc.filename}
                       </span>
-                    </div>
+                    </button>
                     <div className="mt-0.5 pl-5 font-mono text-[10px] text-[var(--muted-foreground)]">
                       {doc.page_count}p &middot; {doc.chunk_count} chunks &middot;{" "}
                       {formatBytes(doc.file_size_bytes)}
                       {doc.is_sample ? " · sample" : ""}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void onDeleteDocument(doc.document_id)}
-                    aria-label={`Delete ${doc.filename}`}
-                    className="rounded p-1 text-[var(--muted-foreground)] opacity-70 hover:bg-[var(--surface-muted)] hover:text-red-600 hover:opacity-100 dark:hover:text-red-400 cursor-pointer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    {onPreviewDocument && (
+                      <button
+                        type="button"
+                        onClick={() => onPreviewDocument(doc)}
+                        aria-label={`Preview ${doc.filename}`}
+                        title={`Preview ${doc.filename}`}
+                        className="rounded p-1 text-[var(--muted-foreground)] opacity-70 hover:bg-[var(--surface-muted)] hover:text-[var(--foreground)] hover:opacity-100 cursor-pointer"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void onDeleteDocument(doc.document_id)}
+                      aria-label={`Delete ${doc.filename}`}
+                      className="rounded p-1 text-[var(--muted-foreground)] opacity-70 hover:bg-[var(--surface-muted)] hover:text-red-600 hover:opacity-100 dark:hover:text-red-400 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </li>
               ))}
             </ul>

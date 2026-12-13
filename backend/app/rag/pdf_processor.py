@@ -115,3 +115,77 @@ def extract_pdf_pages(
         )
     finally:
         doc.close()
+
+
+def _extract_highlight_phrases(highlight_text: str) -> List[str]:
+    """Extract clean search phrases from a retrieved excerpt so PDF line-wraps still match."""
+    cleaned = re.sub(r"\s+", " ", highlight_text or "").strip().strip(".")
+    if not cleaned:
+        return []
+
+    phrases: List[str] = []
+    seen: set[str] = set()
+    # First try clause chunks (split on sentence/line boundaries), then sliding 5-word phrases
+    clauses = re.split(r"(?<=[.!?])\s+|\s*\|\s*", cleaned)
+    for clause in clauses:
+        words = clause.strip().split()
+        if 3 <= len(words) <= 10:
+            candidate = " ".join(words)
+            if candidate.lower() not in seen:
+                seen.add(candidate.lower())
+                phrases.append(candidate)
+        elif len(words) > 10:
+            for start in range(0, len(words) - 4, 5):
+                candidate = " ".join(words[start : start + 6])
+                if candidate.lower() not in seen:
+                    seen.add(candidate.lower())
+                    phrases.append(candidate)
+                if len(phrases) >= 8:
+                    break
+        if len(phrases) >= 8:
+            break
+
+    if not phrases:
+        words = cleaned.split()
+        if words:
+            phrases.append(" ".join(words[: min(6, len(words))]))
+    return phrases[:8]
+
+
+def render_pdf_page_png(
+    pdf_source: Path | bytes,
+    page_number: int,
+    highlight_text: str | None = None,
+    dpi: int = 150,
+) -> bytes:
+    """Render a 1-indexed PDF page to PNG bytes, optionally highlighting matching excerpt text."""
+    clamped_dpi = max(72, min(dpi, 220))
+    doc = (
+        pymupdf.open(pdf_source)
+        if isinstance(pdf_source, Path)
+        else pymupdf.open(stream=pdf_source, filetype="pdf")
+    )
+    try:
+        if page_number < 1 or page_number > len(doc):
+            raise PDFValidationError(
+                f"Requested page {page_number} is out of range (1..{len(doc)})."
+            )
+        page = doc[page_number - 1]
+
+        if highlight_text:
+            highlighted = 0
+            for phrase in _extract_highlight_phrases(highlight_text):
+                rects = page.search_for(phrase)
+                for rect in rects[:6]:
+                    annot = page.add_highlight_annot(rect)
+                    annot.set_colors(stroke=(1.0, 0.85, 0.25))
+                    annot.set_opacity(0.45)
+                    annot.update()
+                    highlighted += 1
+                if highlighted >= 12:
+                    break
+
+        pixmap = page.get_pixmap(dpi=clamped_dpi, alpha=False)
+        return pixmap.tobytes("png")
+    finally:
+        doc.close()

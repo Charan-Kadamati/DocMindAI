@@ -42,11 +42,48 @@ def build_system_instruction() -> str:
         "2. STRICT GROUNDING: Answer ONLY using facts explicitly supported by the retrieved context blocks. "
         "Do NOT use outside knowledge to fill gaps or guess.\n"
         "3. CITATIONS: Cite supporting evidence inline using the exact format [Filename, p. X] for every claim.\n"
-        "4. MISSING EVIDENCE: If the retrieved context does not contain enough information to answer the "
-        "question, explicitly state: 'The uploaded documents do not contain enough information to answer "
-        "this question.' and briefly mention what related topics (if any) were found.\n"
+        "4. MISSING EVIDENCE FALLBACK: If the retrieved excerpts do not contain the exact answer, "
+        "state in one brief sentence that the uploaded documents do not cover that point, and then answer helpfully "
+        "under the heading '### General AI Knowledge' using general knowledge WITHOUT inventing [Filename, p. X] citations.\n"
         "5. CLARITY: Format answers cleanly in Markdown using concise bullet points or short paragraphs."
     )
+
+
+def build_general_fallback_system_instruction() -> str:
+    """System instruction when uploaded PDFs lack relevant evidence and the AI answers from general knowledge."""
+    return (
+        "You are DocuMind AI. The user's question falls outside the topics covered in their uploaded PDFs.\n"
+        "Follow these rules:\n"
+        "1. HONESTY: Do NOT pretend your answer comes from the uploaded documents and do NOT fabricate [Filename, p. X] citations.\n"
+        "2. HELPFULNESS: Answer the user's question accurately, clearly, and concisely using general knowledge.\n"
+        "3. CLARITY: Format your answer cleanly in Markdown."
+    )
+
+
+def build_general_fallback_prompt(
+    question: str,
+    history: Sequence[ChatHistoryItem] | None = None,
+    max_history_turns: int = 6,
+) -> str:
+    """Build a prompt for out-of-context questions using recent conversation turns only."""
+    parts: List[str] = []
+    if history:
+        recent = list(history)[-max_history_turns:]
+        history_lines: List[str] = []
+        for item in recent:
+            role_label = "User" if item.role == "user" else "Assistant"
+            safe_content = sanitize_untrusted_text(item.content[:600])
+            history_lines.append(f"{role_label}: {safe_content}")
+        if history_lines:
+            parts.append("<conversation_history>\n" + "\n".join(history_lines) + "\n</conversation_history>")
+
+    safe_question = sanitize_untrusted_text(question.strip())
+    parts.append(f"<user_query>\n{safe_question}\n</user_query>")
+    parts.append(
+        "The uploaded PDFs did not contain matching passages for this query. "
+        "Provide a clear, accurate response using general knowledge."
+    )
+    return "\n\n".join(parts)
 
 
 def build_grounded_prompt(

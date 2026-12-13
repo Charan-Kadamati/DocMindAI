@@ -78,6 +78,13 @@ class StubLLMClient(GeminiLLMClient):
                 llm_time_ms=15.0,
                 provider=provider,
             )
+        if "outside the topics covered" in system_instruction:
+            return LLMGenerationResult(
+                text=f"General AI Answer via {provider}:{model}: Croissants use laminated butter dough.",
+                model=model,
+                llm_time_ms=31.0,
+                provider=provider,
+            )
         return LLMGenerationResult(
             text=f"NovaSphere targets 99.95% monthly API availability via {provider}:{model} [sample.pdf, p. 1].",
             model=model,
@@ -240,7 +247,7 @@ def test_missing_answer_handling_skips_llm_when_below_threshold(tmp_path: Path, 
         files=[("files", ("vectors.pdf", pdf_bytes, "application/pdf"))],
     )
 
-    # Completely unrelated query with high threshold forces insufficient-evidence handling
+    # Out-of-context query with high threshold uses AI general-knowledge fallback and flags insufficient_evidence
     res = client.post(
         "/api/chat",
         headers={"X-Session-ID": sid},
@@ -253,8 +260,9 @@ def test_missing_answer_handling_skips_llm_when_below_threshold(tmp_path: Path, 
     body = res.json()
     assert body["insufficient_evidence"] is True
     assert body["grounded"] is False
-    assert "do not contain enough relevant information" in body["answer"]
-    assert stub_llm.calls == 0
+    assert "General AI Answer" in body["answer"]
+    assert "general knowledge" in body["evidence_note"].lower()
+    assert stub_llm.calls == 1
 
 
 @pytest.mark.parametrize(
@@ -412,7 +420,7 @@ def test_chat_stream_sse_and_gemini_thinking_config(tmp_path: Path, shared_embed
     assert "99.95%" in parsed[1][1]["text"]
     assert len(parsed[2][1]["history"]) == 2
 
-    # Insufficient evidence fast path over SSE should return meta + done cleanly with no LLM call
+    # Out-of-context SSE query streams AI fallback answer cleanly while flagging insufficient_evidence=True
     oos_res = client.post(
         "/api/chat/stream",
         headers={"X-Session-ID": sid},
@@ -420,8 +428,11 @@ def test_chat_stream_sse_and_gemini_thinking_config(tmp_path: Path, shared_embed
     )
     assert oos_res.status_code == 200
     oos_events = _parse_sse_events(oos_res.text)
-    assert [name for name, _ in oos_events] == ["meta", "done"]
-    assert oos_events[1][1]["insufficient_evidence"] is True
+    assert [name for name, _ in oos_events] == ["meta", "delta", "done"]
+    assert oos_events[0][1]["insufficient_evidence"] is True
+    assert oos_events[2][1]["insufficient_evidence"] is True
+    assert oos_events[2][1]["grounded"] is False
+    assert "General AI Answer" in oos_events[2][1]["answer"]
 
     # LLM errors must emit explicit error event, never fake answers
     err_client, _ = make_test_client(tmp_path / "err", shared_embedding_service, llm_mode="quota")
@@ -435,3 +446,40 @@ def test_chat_stream_sse_and_gemini_thinking_config(tmp_path: Path, shared_embed
     err_events = _parse_sse_events(err_res.text)
     assert err_events[-1][0] == "error"
     assert err_events[-1][1]["status_code"] == 429
+
+
+def test_pdf_page_preview_and_highlight_isolation(tmp_path: Path, shared_embedding_service):
+    client, _ = make_test_client(tmp_path, shared_embedding_service, llm_mode="ok")
+    sid_a = str(uuid.uuid4())
+    sid_b = str(uuid.uuid4())
+    pdf_bytes = build_synthetic_pdf_bytes(
+        [
+            "Page one introduces NovaSphere Meridian Search.",
+            "Page two defines 500-token chunks with 100-token overlap.",
+        ]
+    )
+    up = client.post(
+        "/api/documents/upload",
+        headers={"X-Session-ID": sid_a},
+        files=[("files", ("preview_test.pdf", pdf_bytes, "application/pdf"))],
+    )
+    assert up.status_code == 201
+    doc_id = up.json()["uploaded_documents"][0]["document_id"]
+
+    # Render page 2 with excerpt highlight
+    preview_res = client.get(
+        f"/api/documents/{doc_id}/page/2",
+        params={"highlight": "500-token chunks with 100-token overlap"},
+        headers={"X-Session-ID": sid_a},
+    )
+    assert preview_res.status_code == 200
+    assert preview_res.headers.get("content-type", "").startswith("image/png")
+    assert preview_res.content[:8] == b"\x89PNG\r\n\x1a\n"
+
+    # Session B cannot preview Session A's PDF
+    isolated = client.get(f"/api/documents/{doc_id}/page/1", headers={"X-Session-ID": sid_b})
+    assert isolated.status_code == 404
+
+    # Invalid page number returns 400
+    bad_page = client.get(f"/api/documents/{doc_id}/page/99", headers={"X-Session-ID": sid_a})
+    assert bad_page.status_code == 400

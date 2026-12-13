@@ -5,6 +5,7 @@ import { ChatWorkspace } from "@/components/chat-workspace";
 import { DocumentSidebar } from "@/components/document-sidebar";
 import { HeaderNav } from "@/components/header-nav";
 import { ModelSettingsModal } from "@/components/model-settings-modal";
+import { PdfPreviewModal, type PdfPreviewTarget } from "@/components/pdf-preview-modal";
 import { SourcePanel } from "@/components/source-panel";
 import {
   askQuestionStream,
@@ -66,6 +67,7 @@ export default function HomePage() {
   const [mobileLeftOpen, setMobileLeftOpen] = useState(false);
 
   const [isRefreshingSuggestions, setIsRefreshingSuggestions] = useState(false);
+  const [pdfPreviewTarget, setPdfPreviewTarget] = useState<PdfPreviewTarget | null>(null);
 
   const applySessionPayload = useCallback(
     (
@@ -346,6 +348,14 @@ export default function HomePage() {
             onUploadFiles={handleUploadFiles}
             onLoadSample={handleLoadSample}
             onDeleteDocument={handleDeleteDocument}
+            onPreviewDocument={(doc) =>
+              setPdfPreviewTarget({
+                documentId: doc.document_id,
+                filename: doc.filename,
+                pageNumber: 1,
+                pageCount: doc.page_count,
+              })
+            }
             onResetSession={handleResetSession}
             isUploading={isUploading}
             uploadError={uploadError}
@@ -374,6 +384,15 @@ export default function HomePage() {
                 onUploadFiles={handleUploadFiles}
                 onLoadSample={handleLoadSample}
                 onDeleteDocument={handleDeleteDocument}
+                onPreviewDocument={(doc) => {
+                  setMobileLeftOpen(false);
+                  setPdfPreviewTarget({
+                    documentId: doc.document_id,
+                    filename: doc.filename,
+                    pageNumber: 1,
+                    pageCount: doc.page_count,
+                  });
+                }}
                 onResetSession={handleResetSession}
                 isUploading={isUploading}
                 uploadError={uploadError}
@@ -418,6 +437,18 @@ export default function HomePage() {
               citations={activeCitations}
               evidenceNote={evidenceNote}
               highlightedChunkId={highlightedChunkId}
+              onOpenCitationInPdf={(cite) => {
+                const doc = documents.find((d) => d.document_id === cite.document_id);
+                setPdfPreviewTarget({
+                  documentId: cite.document_id,
+                  filename: cite.filename,
+                  pageNumber: cite.page_number,
+                  pageCount: doc?.page_count || cite.page_number,
+                  highlightExcerpt: cite.excerpt,
+                  similarityScore: cite.similarity_score,
+                  scoreLabel: cite.score_label,
+                });
+              }}
               onClose={() => setRightPanelOpen(false)}
             />
           </div>
@@ -431,6 +462,16 @@ export default function HomePage() {
           defaultServerModel={health?.llm_model || "gemini-3.5-flash-lite"}
           onSave={handleSaveLlmConfig}
           onClose={() => setModelModalOpen(false)}
+        />
+      )}
+
+      {pdfPreviewTarget && (
+        <PdfPreviewModal
+          key={`${pdfPreviewTarget.documentId}:${pdfPreviewTarget.pageNumber}:${
+            pdfPreviewTarget.highlightExcerpt || ""
+          }`}
+          target={pdfPreviewTarget}
+          onClose={() => setPdfPreviewTarget(null)}
         />
       )}
     </div>

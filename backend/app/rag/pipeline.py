@@ -23,6 +23,8 @@ from .embeddings import EmbeddingService
 from .llm_client import GeminiLLMClient
 from .pdf_processor import extract_pdf_pages
 from .prompt_builder import (
+    build_general_fallback_prompt,
+    build_general_fallback_system_instruction,
     build_grounded_prompt,
     build_system_instruction,
     detect_prompt_injection,
@@ -206,36 +208,38 @@ class RAGPipeline:
                 telemetry=telemetry,
             )
         elif retrieval.insufficient_evidence:
-            total_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
-            telemetry = PipelineTelemetry(
-                chunk_sizes=chunk_sizes,
-                avg_chunk_tokens=avg_tokens,
-                embedding_dimensions=vector_store.dimension,
-                indexed_vectors=vector_store.total_vectors,
-                retrieval_config=retrieval_config,
-                retrieved_chunks=retrieval.chunks,
-                similarity_scores=[rc.similarity_score for rc in retrieval.chunks],
-                retrieval_time_ms=retrieval.retrieval_time_ms,
-                llm_time_ms=0.0,
-                total_time_ms=total_ms,
-            )
-            fast_result = RAGAnswerResult(
-                answer=(
-                    "The uploaded documents do not contain enough relevant information to answer this question "
-                    f"(highest cosine similarity was `{retrieval.top_score:.3f}`, below the grounding threshold "
-                    f"`{effective_threshold:.2f}`). Try rephrasing your question or uploading a document that covers this topic."
-                ),
-                grounded=False,
-                insufficient_evidence=True,
-                evidence_note=(
-                    f"Top retrieved similarity ({retrieval.top_score:.3f}) is below the minimum "
-                    f"grounding threshold ({effective_threshold:.2f}). LLM synthesis skipped to prevent hallucination."
-                ),
-                citations=citations,
-                telemetry=telemetry,
-            )
+            # Instead of returning a dead-end refusal, route to the selected AI model with a transparent
+            # out-of-PDF general-knowledge fallback while preserving insufficient_evidence telemetry.
+            return retrieval, citations, retrieval_config, chunk_sizes, avg_tokens, effective_threshold, fast_result
 
         return retrieval, citations, retrieval_config, chunk_sizes, avg_tokens, effective_threshold, fast_result
+
+    def _select_prompts(
+        self,
+        question: str,
+        retrieval: Any,
+        history: Sequence[ChatHistoryItem] | None,
+    ) -> tuple[str, str, bool]:
+        if retrieval.insufficient_evidence:
+            return (
+                build_general_fallback_system_instruction(),
+                build_general_fallback_prompt(
+                    question=question,
+                    history=history,
+                    max_history_turns=self.max_history_turns,
+                ),
+                True,
+            )
+        return (
+            build_system_instruction(),
+            build_grounded_prompt(
+                question=question,
+                retrieved_chunks=retrieval.chunks,
+                history=history,
+                max_history_turns=self.max_history_turns,
+            ),
+            False,
+        )
 
     def _build_final_result(
         self,
@@ -246,6 +250,8 @@ class RAGPipeline:
         retrieval_config: RetrievalConfig,
         chunk_sizes: List[int],
         avg_tokens: float,
+        effective_threshold: float,
+        used_general_fallback: bool,
         vector_store: FaissVectorStore,
         retrieval_mode: str,
         t_start: float,
@@ -253,6 +259,8 @@ class RAGPipeline:
         lower_ans = llm_text.lower()
         model_abstained = (
             "do not contain enough information" in lower_ans
+            or "do not cover" in lower_ans
+            or "general ai knowledge" in lower_ans
             or "not mentioned in the uploaded documents" in lower_ans
             or "cannot answer this question from the provided" in lower_ans
         )
@@ -271,8 +279,14 @@ class RAGPipeline:
             total_time_ms=total_ms,
         )
 
-        if model_abstained:
-            evidence_note = "Model indicated the retrieved passages lack a direct answer."
+        out_of_pdf = used_general_fallback or model_abstained
+        if used_general_fallback:
+            evidence_note = (
+                f"Top retrieved similarity ({retrieval.top_score:.3f}) is below threshold "
+                f"({effective_threshold:.2f}). Answered via AI general knowledge (outside uploaded PDFs)."
+            )
+        elif model_abstained:
+            evidence_note = "Retrieved passages lacked an exact answer; AI model supplemented from general knowledge."
         elif retrieval.lexical_rescue_triggered:
             evidence_note = (
                 f"BM25 exact keyword match boosted retrieval alongside semantic search "
@@ -286,8 +300,8 @@ class RAGPipeline:
 
         return RAGAnswerResult(
             answer=llm_text,
-            grounded=not model_abstained,
-            insufficient_evidence=model_abstained,
+            grounded=not out_of_pdf,
+            insufficient_evidence=out_of_pdf,
             evidence_note=evidence_note,
             citations=citations,
             telemetry=telemetry,
@@ -308,30 +322,26 @@ class RAGPipeline:
         custom_api_key: str | None = None,
         llm_base_url: str | None = None,
     ) -> RAGAnswerResult:
-        """Retrieve relevant chunks and generate a grounded answer via the selected LLM provider."""
+        """Retrieve relevant chunks and generate a grounded or AI-fallback answer."""
         t_start = time.perf_counter()
-        retrieval, citations, retrieval_config, chunk_sizes, avg_tokens, _, fast_result = self._prepare_retrieval(
-            question=question,
-            vector_store=vector_store,
-            chunks=chunks,
-            documents=documents,
-            top_k=top_k,
-            min_similarity_threshold=min_similarity_threshold,
-            retrieval_mode=retrieval_mode,
-            llm_provider=llm_provider,
-            llm_model=llm_model,
-            t_start=t_start,
+        retrieval, citations, retrieval_config, chunk_sizes, avg_tokens, effective_threshold, fast_result = (
+            self._prepare_retrieval(
+                question=question,
+                vector_store=vector_store,
+                chunks=chunks,
+                documents=documents,
+                top_k=top_k,
+                min_similarity_threshold=min_similarity_threshold,
+                retrieval_mode=retrieval_mode,
+                llm_provider=llm_provider,
+                llm_model=llm_model,
+                t_start=t_start,
+            )
         )
         if fast_result is not None:
             return fast_result
 
-        system_instruction = build_system_instruction()
-        prompt = build_grounded_prompt(
-            question=question,
-            retrieved_chunks=retrieval.chunks,
-            history=history,
-            max_history_turns=self.max_history_turns,
-        )
+        system_instruction, prompt, used_general_fallback = self._select_prompts(question, retrieval, history)
         llm_result = self.llm_client.generate_answer(
             system_instruction=system_instruction,
             prompt=prompt,
@@ -348,6 +358,8 @@ class RAGPipeline:
             retrieval_config=retrieval_config,
             chunk_sizes=chunk_sizes,
             avg_tokens=avg_tokens,
+            effective_threshold=effective_threshold,
+            used_general_fallback=used_general_fallback,
             vector_store=vector_store,
             retrieval_mode=retrieval_mode,
             t_start=t_start,
@@ -370,17 +382,19 @@ class RAGPipeline:
     ) -> Iterator[dict[str, Any]]:
         """Yield immediate retrieval metadata followed by streaming answer deltas and final result."""
         t_start = time.perf_counter()
-        retrieval, citations, retrieval_config, chunk_sizes, avg_tokens, _, fast_result = self._prepare_retrieval(
-            question=question,
-            vector_store=vector_store,
-            chunks=chunks,
-            documents=documents,
-            top_k=top_k,
-            min_similarity_threshold=min_similarity_threshold,
-            retrieval_mode=retrieval_mode,
-            llm_provider=llm_provider,
-            llm_model=llm_model,
-            t_start=t_start,
+        retrieval, citations, retrieval_config, chunk_sizes, avg_tokens, effective_threshold, fast_result = (
+            self._prepare_retrieval(
+                question=question,
+                vector_store=vector_store,
+                chunks=chunks,
+                documents=documents,
+                top_k=top_k,
+                min_similarity_threshold=min_similarity_threshold,
+                retrieval_mode=retrieval_mode,
+                llm_provider=llm_provider,
+                llm_model=llm_model,
+                t_start=t_start,
+            )
         )
         if fast_result is not None:
             yield {
@@ -393,27 +407,30 @@ class RAGPipeline:
             yield {"type": "done", "result": fast_result}
             return
 
-        prelim_note = (
-            f"BM25 exact keyword match boosted retrieval alongside semantic search "
-            f"(cosine {retrieval.top_score:.3f}, BM25 {retrieval.top_bm25_score:.2f})."
-            if retrieval.lexical_rescue_triggered
-            else f"Retrieved {len(retrieval.chunks)} {retrieval_mode} chunk(s) (top cosine {retrieval.top_score:.3f})."
-        )
+        system_instruction, prompt, used_general_fallback = self._select_prompts(question, retrieval, history)
+        if used_general_fallback:
+            prelim_note = (
+                f"Top retrieved similarity ({retrieval.top_score:.3f}) is below threshold "
+                f"({effective_threshold:.2f}). Answering via AI general knowledge (outside uploaded PDFs)."
+            )
+        elif retrieval.lexical_rescue_triggered:
+            prelim_note = (
+                f"BM25 exact keyword match boosted retrieval alongside semantic search "
+                f"(cosine {retrieval.top_score:.3f}, BM25 {retrieval.top_bm25_score:.2f})."
+            )
+        else:
+            prelim_note = (
+                f"Retrieved {len(retrieval.chunks)} {retrieval_mode} chunk(s) "
+                f"(top cosine {retrieval.top_score:.3f})."
+            )
+
         yield {
             "type": "meta",
             "citations": citations,
-            "insufficient_evidence": False,
+            "insufficient_evidence": used_general_fallback,
             "evidence_note": prelim_note,
             "retrieval_time_ms": retrieval.retrieval_time_ms,
         }
-
-        system_instruction = build_system_instruction()
-        prompt = build_grounded_prompt(
-            question=question,
-            retrieved_chunks=retrieval.chunks,
-            history=history,
-            max_history_turns=self.max_history_turns,
-        )
 
         final_llm_result = None
         for piece, done_res in self.llm_client.stream_answer(
@@ -438,6 +455,8 @@ class RAGPipeline:
             retrieval_config=retrieval_config,
             chunk_sizes=chunk_sizes,
             avg_tokens=avg_tokens,
+            effective_threshold=effective_threshold,
+            used_general_fallback=used_general_fallback,
             vector_store=vector_store,
             retrieval_mode=retrieval_mode,
             t_start=t_start,

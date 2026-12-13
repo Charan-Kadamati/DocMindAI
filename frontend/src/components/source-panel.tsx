@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import { X } from "lucide-react";
+import { ArrowUpRight, X } from "lucide-react";
 import type { CitationItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Badge, Button } from "./ui/primitives";
@@ -10,6 +10,7 @@ interface SourcePanelProps {
   citations: CitationItem[];
   evidenceNote?: string;
   highlightedChunkId?: string | null;
+  onOpenCitationInPdf?: (citation: CitationItem) => void;
   onClose: () => void;
 }
 
@@ -17,6 +18,7 @@ export function SourcePanel({
   citations,
   evidenceNote,
   highlightedChunkId,
+  onOpenCitationInPdf,
   onClose,
 }: SourcePanelProps) {
   const itemRefs = useRef<Record<string, HTMLElement | null>>({});
@@ -86,9 +88,11 @@ export function SourcePanel({
                   }}
                   className={cn(
                     "px-4 py-3.5 transition-colors",
+                    onOpenCitationInPdf && "hover:bg-[var(--surface-muted)]/60 cursor-pointer",
                     isHighlighted &&
                       "border-l-2 border-l-zinc-900 bg-[var(--surface-muted)] dark:border-l-zinc-100"
                   )}
+                  onClick={() => onOpenCitationInPdf?.(cite)}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0 flex-1">
@@ -125,6 +129,22 @@ export function SourcePanel({
                   <p className="mt-2 text-xs leading-relaxed text-[var(--foreground)]/85">
                     {cite.excerpt}
                   </p>
+
+                  {onOpenCitationInPdf && (
+                    <div className="mt-2 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenCitationInPdf(cite);
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
+                      >
+                        View in PDF (p.{cite.page_number})
+                        <ArrowUpRight className="h-3 w-3" />
+                      </button>
+                    </div>
+                  )}
                 </article>
               );
             })}

@@ -174,6 +174,43 @@ export async function deleteDocument(documentId: string): Promise<void> {
   });
 }
 
+export async function fetchPdfPageBlobUrl(
+  documentId: string,
+  pageNumber: number,
+  highlight?: string
+): Promise<string> {
+  const sessionId = getOrCreateSessionId();
+  const headers = new Headers();
+  if (sessionId) {
+    headers.set("X-Session-ID", sessionId);
+  }
+  const params = new URLSearchParams();
+  if (highlight && highlight.trim()) {
+    params.set("highlight", highlight.trim().slice(0, 260));
+  }
+  const qs = params.toString();
+  const url = `${API_BASE_URL}/api/documents/${encodeURIComponent(documentId)}/page/${pageNumber}${
+    qs ? `?${qs}` : ""
+  }`;
+
+  const response = await fetch(url, { headers });
+  if (!response.ok) {
+    let detail = `Failed to render PDF page (HTTP ${response.status})`;
+    try {
+      const errBody = await response.json();
+      if (typeof errBody?.detail === "string") {
+        detail = errBody.detail;
+      }
+    } catch {
+      // ignore non-JSON error body
+    }
+    throw new Error(detail);
+  }
+
+  const blob = await response.blob();
+  return URL.createObjectURL(blob);
+}
+
 export async function askQuestion(
   question: string,
   topK: number,

@@ -164,6 +164,33 @@ class SessionStore:
             self._persist_locked(ws)
             return ws
 
+    def _pdf_dir_locked(self, session_id: str) -> Path:
+        pdir = self._session_path(session_id) / "pdfs"
+        pdir.mkdir(parents=True, exist_ok=True)
+        return pdir
+
+    def save_pdf_bytes(self, session_id: str, document_id: str, raw_bytes: bytes) -> None:
+        """Persist raw uploaded PDF bytes inside the isolated session directory for preview rendering."""
+        if not document_id or not all(ch.isalnum() or ch in "-_" for ch in document_id):
+            raise ValueError("Invalid document identifier.")
+        with self._lock:
+            pdir = self._pdf_dir_locked(session_id)
+            target = (pdir / f"{document_id}.pdf").resolve()
+            if target.parent != pdir.resolve():
+                raise ValueError("Invalid PDF storage path.")
+            target.write_bytes(raw_bytes)
+
+    def get_pdf_path(self, session_id: str, document_id: str) -> Path | None:
+        """Return stored PDF path for caller session if present on disk."""
+        if not document_id or not all(ch.isalnum() or ch in "-_" for ch in document_id):
+            return None
+        with self._lock:
+            pdir = (self._session_path(session_id) / "pdfs").resolve()
+            candidate = (pdir / f"{document_id}.pdf").resolve()
+            if candidate.parent == pdir and candidate.exists():
+                return candidate
+            return None
+
     def add_document_data(
         self,
         session_id: str,
@@ -218,6 +245,9 @@ class SessionStore:
 
             ws.vector_store = FaissVectorStore.from_embeddings(ws.embeddings, dimension=self.embedding_dim)
             ws.last_accessed_at = time.time()
+            pdf_file = self.get_pdf_path(session_id, document_id)
+            if pdf_file is not None:
+                pdf_file.unlink(missing_ok=True)
             self._persist_locked(ws)
             return target, ws
 

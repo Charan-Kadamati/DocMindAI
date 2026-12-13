@@ -234,7 +234,7 @@ export function ChatWorkspace({
                     {msg.insufficient_evidence && (
                       <div className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700 dark:text-amber-300">
                         <AlertTriangle className="h-3.5 w-3.5" />
-                        Insufficient document evidence
+                        Not in uploaded PDF &middot; General AI answer
                       </div>
                     )}
 

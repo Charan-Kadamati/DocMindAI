@@ -28,7 +28,7 @@ from ..models.schemas import (
     VerifyLLMResponse,
 )
 from ..rag.llm_client import LLMError
-from ..rag.pdf_processor import PDFValidationError
+from ..rag.pdf_processor import PDFValidationError, render_pdf_page_png
 from ..rag.pipeline import RAGPipeline
 from ..rag.suggestions import SAMPLE_SUGGESTED_QUESTIONS, generate_suggested_questions
 from ..services.security import SlidingWindowRateLimiter, get_client_rate_key, resolve_session_id
@@ -154,7 +154,7 @@ async def upload_documents(
                 chunk_overlap=eff_chunk_overlap,
                 is_sample=False,
             )
-            staged_ingests.append(ingested)
+            staged_ingests.append((ingested, raw_bytes))
         except PDFValidationError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
         except ValueError as exc:
@@ -169,7 +169,7 @@ async def upload_documents(
             ),
         )
 
-    staged_chunks = sum(len(item.chunks) for item in staged_ingests)
+    staged_chunks = sum(len(item.chunks) for item, _ in staged_ingests)
     if len(ws.chunks) + staged_chunks > settings.max_chunks_per_session:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -180,13 +180,14 @@ async def upload_documents(
         )
 
     uploaded_docs: list[DocumentRecord] = []
-    for ingested in staged_ingests:
+    for ingested, pdf_bytes in staged_ingests:
         ws = session_store.add_document_data(
             session_id=session_id,
             document=ingested.document,
             chunks=ingested.chunks,
             embeddings=ingested.embeddings,
         )
+        session_store.save_pdf_bytes(session_id, ingested.document.document_id, pdf_bytes)
         uploaded_docs.append(ingested.document)
         flagged_count = sum(1 for c in ingested.chunks if c.injection_flagged)
         if flagged_count > 0:
@@ -385,6 +386,54 @@ def delete_document(
         total_chunks=total_chunks,
         indexed_vectors=ws.vector_store.total_vectors,
         suggested_questions=remaining_suggestions,
+    )
+
+
+@router.get("/api/documents/{document_id}/page/{page_number}", tags=["Documents"])
+def preview_document_page(
+    document_id: str,
+    page_number: int,
+    response: Response,
+    highlight: Optional[str] = None,
+    dpi: int = 150,
+    x_session_id: Optional[str] = Header(default=None, alias="X-Session-ID"),
+    deps=Depends(get_app_dependencies),
+) -> Response:
+    settings, session_store, _, _ = deps
+    session_id = resolve_session_id(x_session_id)
+    ws = session_store.get_or_create(session_id)
+
+    target_doc = next((d for d in ws.documents if d.document_id == document_id), None)
+    if target_doc is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Document '{document_id}' was not found in your session.",
+        )
+
+    pdf_path = settings.sample_pdf_path if target_doc.is_sample else session_store.get_pdf_path(session_id, document_id)
+    if pdf_path is None or not pdf_path.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Original PDF binary is not available on server disk for this session.",
+        )
+
+    try:
+        png_bytes = render_pdf_page_png(
+            pdf_source=pdf_path,
+            page_number=page_number,
+            highlight_text=highlight,
+            dpi=dpi,
+        )
+    except PDFValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    return Response(
+        content=png_bytes,
+        media_type="image/png",
+        headers={
+            "Cache-Control": "no-store",
+            "X-Session-ID": session_id,
+        },
     )
 
 
