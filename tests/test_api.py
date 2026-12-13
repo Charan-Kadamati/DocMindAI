@@ -483,3 +483,33 @@ def test_pdf_page_preview_and_highlight_isolation(tmp_path: Path, shared_embeddi
     # Invalid page number returns 400
     bad_page = client.get(f"/api/documents/{doc_id}/page/99", headers={"X-Session-ID": sid_a})
     assert bad_page.status_code == 400
+
+
+def test_per_document_scope_filtering(tmp_path: Path, shared_embedding_service):
+    client, _ = make_test_client(tmp_path, shared_embedding_service, llm_mode="ok")
+    sid = str(uuid.uuid4())
+    pdf_a = build_synthetic_pdf_bytes(["Alpha contract payment terms: Net 45 days."])
+    pdf_b = build_synthetic_pdf_bytes(["Beta security audit cadence: quarterly SOC2 review."])
+    up = client.post(
+        "/api/documents/upload",
+        headers={"X-Session-ID": sid},
+        files=[
+            ("files", ("alpha.pdf", pdf_a, "application/pdf")),
+            ("files", ("beta.pdf", pdf_b, "application/pdf")),
+        ],
+    )
+    assert up.status_code == 201
+    docs = {d["filename"]: d["document_id"] for d in up.json()["uploaded_documents"]}
+
+    scoped = client.post(
+        "/api/chat",
+        headers={"X-Session-ID": sid},
+        json={
+            "question": "What are the payment terms?",
+            "document_ids": [docs["alpha.pdf"]],
+        },
+    )
+    assert scoped.status_code == 200
+    citations = scoped.json()["citations"]
+    assert len(citations) >= 1
+    assert all(c["document_id"] == docs["alpha.pdf"] for c in citations)

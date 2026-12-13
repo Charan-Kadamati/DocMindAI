@@ -13,7 +13,9 @@ import {
   Eraser,
   FileSearch,
   Loader2,
+  Plus,
   RefreshCw,
+  Square,
 } from "lucide-react";
 import type { ChatHistoryItem, CitationItem, DocumentRecord, RetrievalMode } from "@/lib/types";
 import { PipelineInspector } from "./pipeline-inspector";
@@ -25,14 +27,52 @@ interface ChatWorkspaceProps {
   suggestedQuestions: string[];
   retrievalMode: RetrievalMode;
   isAsking: boolean;
+  isUploading?: boolean;
   isRefreshingSuggestions?: boolean;
   chatError: string | null;
   onSendQuestion: (question: string) => Promise<void>;
+  onStopStreaming?: () => void;
   onClearChat: () => Promise<void>;
   onLoadSample: () => Promise<void>;
+  onUploadFiles?: (files: File[]) => Promise<void>;
   onRefreshSuggestions?: () => Promise<void>;
   onOpenModelModal?: () => void;
   onSelectCitations: (citations: CitationItem[], note?: string, chunkId?: string) => void;
+  onOpenCitationInPdf?: (citation: CitationItem) => void;
+}
+
+const CITE_TAG_RE = /\[([^\[\]]+?),\s*p\.?\s*(\d+)\]/g;
+
+function linkifyInlineCitations(markdown: string): string {
+  // Preserve fenced code blocks and inline code spans while converting [Doc, p. X] to clickable links
+  const parts = markdown.split(/(```[\s\S]*?```|`[^`\n]+`)/g);
+  return parts
+    .map((segment, idx) => {
+      if (idx % 2 === 1) return segment;
+      return segment.replace(CITE_TAG_RE, (_full, rawFile: string, pageStr: string) => {
+        const filename = rawFile.trim();
+        const encoded = `${encodeURIComponent(filename)}~${pageStr}`;
+        return `[p.${pageStr}](#docmind-cite-${encoded})`;
+      });
+    })
+    .join("");
+}
+
+function findMatchingCitation(
+  citations: CitationItem[],
+  filename: string,
+  pageNumber: number
+): CitationItem | undefined {
+  const lower = filename.toLowerCase();
+  return (
+    citations.find(
+      (c) =>
+        (c.filename.toLowerCase() === lower || c.filename.toLowerCase().includes(lower)) &&
+        c.page_number === pageNumber
+    ) ||
+    citations.find((c) => c.page_number === pageNumber) ||
+    citations[0]
+  );
 }
 
 export function ChatWorkspace({
@@ -41,20 +81,26 @@ export function ChatWorkspace({
   suggestedQuestions,
   retrievalMode,
   isAsking,
+  isUploading = false,
   isRefreshingSuggestions = false,
   chatError,
   onSendQuestion,
+  onStopStreaming,
   onClearChat,
   onLoadSample,
+  onUploadFiles,
   onRefreshSuggestions,
   onOpenModelModal,
   onSelectCitations,
+  onOpenCitationInPdf,
 }: ChatWorkspaceProps) {
   const [input, setInput] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [isDragOver, setIsDragOver] = useState(false);
   const [openInspectors, setOpenInspectors] = useState<Record<string, boolean>>({});
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const emptyFileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: isAsking ? "auto" : "smooth" });
@@ -77,11 +123,21 @@ export function ChatWorkspace({
 
   const displayedPrompts = suggestedQuestions;
 
+  const adjustTextareaHeight = () => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
+  };
+
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const trimmed = input.trim();
     if (!trimmed || isAsking) return;
     setInput("");
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+    }
     await onSendQuestion(trimmed);
   };
 
@@ -104,7 +160,7 @@ export function ChatWorkspace({
       aria-label="Chat workspace"
       className="relative flex h-full min-w-0 flex-1 flex-col bg-[var(--background)]"
     >
-      {/* Floating Clear Chat button only when a conversation exists */}
+      {/* Floating Clear Chat header only when a conversation exists */}
       {history.length > 0 && (
         <div className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border)] px-4 sm:px-8">
           <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
@@ -124,39 +180,97 @@ export function ChatWorkspace({
 
       {/* Scrollable Conversation Area */}
       <div className="flex-1 overflow-y-auto px-4 py-8 sm:px-8">
-        <div className="mx-auto max-w-2xl">
+        <div className="mx-auto max-w-[65ch]">
           {history.length === 0 ? (
-            <div className="pt-8 sm:pt-16">
-              <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 font-mono text-[11px] text-[var(--muted-foreground)]">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                Hybrid RAG &middot; FAISS + BM25
-              </div>
-              <h1 className="text-2xl font-semibold tracking-tight text-[var(--foreground)] sm:text-[30px]">
-                Ask your documents anything.
-              </h1>
-              <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-[var(--muted-foreground)]">
-                Upload PDFs on the left and query them with grounded citations. Switch between
-                Google Gemini, ChatGPT, Claude, or custom endpoints anytime from the header.
-              </p>
-
-              {documents.length === 0 && (
-                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5 text-xs">
-                  <span className="text-[var(--muted-foreground)]">
-                    Start immediately with the bundled 5-page NovaSphere handbook:
-                  </span>
-                  <Button size="sm" variant="primary" onClick={() => void onLoadSample()}>
-                    Load Sample PDF
-                  </Button>
+            <div className="pt-8 sm:pt-14">
+              {documents.length === 0 ? (
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIsDragOver(true);
+                  }}
+                  onDragLeave={() => setIsDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setIsDragOver(false);
+                    const files = Array.from(e.dataTransfer.files);
+                    if (files.length > 0 && onUploadFiles) {
+                      void onUploadFiles(files);
+                    }
+                  }}
+                  className={`rounded-xl border border-dashed px-6 py-7 transition-colors ${
+                    isDragOver
+                      ? "border-[var(--foreground)] bg-[var(--surface)]"
+                      : "border-[var(--border)] bg-[var(--surface)]/50"
+                  }`}
+                >
+                  <input
+                    ref={emptyFileInputRef}
+                    type="file"
+                    accept=".pdf,application/pdf"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      const files = e.target.files ? Array.from(e.target.files) : [];
+                      if (files.length > 0 && onUploadFiles) {
+                        void onUploadFiles(files);
+                      }
+                      e.target.value = "";
+                    }}
+                  />
+                  <h1 className="text-base font-semibold tracking-tight text-[var(--foreground)]">
+                    Upload a PDF to start
+                  </h1>
+                  <p className="mt-1.5 text-sm leading-relaxed text-[var(--muted-foreground)]">
+                    Drop PDF files here or choose from your computer to search and cite exact
+                    pages.
+                  </p>
+                  <div className="mt-4 flex flex-wrap items-center gap-3">
+                    {onUploadFiles && (
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        disabled={isUploading}
+                        onClick={() => emptyFileInputRef.current?.click()}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        {isUploading ? "Indexing..." : "Add PDF"}
+                      </Button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isUploading}
+                      onClick={() => void onLoadSample()}
+                      className="text-xs font-medium text-[var(--muted-foreground)] underline-offset-4 hover:text-[var(--foreground)] hover:underline cursor-pointer disabled:opacity-50"
+                    >
+                      Try sample
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="border-b border-[var(--border)] pb-4">
+                  <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--muted-foreground)]">
+                    {documents.length === 1
+                      ? "Indexed document"
+                      : `${documents.length} indexed documents`}
+                  </p>
+                  <h1 className="mt-1 truncate text-base font-semibold tracking-tight text-[var(--foreground)]">
+                    {documents.length === 1
+                      ? documents[0].filename
+                      : documents.map((d) => d.filename).join(", ")}
+                  </h1>
                 </div>
               )}
 
               {displayedPrompts.length > 0 && (
-                <div className="mt-8">
-                  <div className="mb-2.5 flex items-center justify-between">
+                <div className="mt-7">
+                  <div className="mb-2 flex items-center justify-between">
                     <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
                       {documents.length > 0 && !documents.every((d) => d.is_sample)
                         ? "Suggested from your PDFs"
-                        : "Suggested questions"}
+                        : documents.length > 0
+                        ? "Suggested questions"
+                        : "Example sample questions"}
                     </span>
                     {documents.length > 0 && onRefreshSuggestions && (
                       <button
@@ -172,14 +286,14 @@ export function ChatWorkspace({
                       </button>
                     )}
                   </div>
-                  <div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)]">
+                  <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
                     {displayedPrompts.map((q) => (
                       <button
                         key={q}
                         type="button"
                         disabled={isAsking}
                         onClick={() => void onSendQuestion(q)}
-                        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-[13px] text-[var(--foreground)] hover:bg-[var(--surface)] cursor-pointer disabled:opacity-50"
+                        className="flex w-full items-center justify-between gap-3 py-2.5 text-left text-[13px] text-[var(--foreground)] hover:text-[var(--muted-foreground)] cursor-pointer disabled:opacity-50"
                       >
                         <span>{q}</span>
                         <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[var(--muted-foreground)]" />
@@ -205,7 +319,6 @@ export function ChatWorkspace({
                 const isStreamingMsg = msg.id.startsWith("streaming-");
                 const inspectorOpen = Boolean(openInspectors[msg.id]);
 
-                // Deduplicate quick page pills per (filename, page_number)
                 const uniqueCitations: CitationItem[] = [];
                 const seenKeys = new Set<string>();
                 for (const c of msg.citations) {
@@ -216,12 +329,11 @@ export function ChatWorkspace({
                   }
                 }
 
+                const renderedContent = linkifyInlineCitations(msg.content);
+
                 return (
-                  <article key={msg.id} className="space-y-2.5">
+                  <article key={msg.id} className="group space-y-2.5">
                     <div className="flex items-center gap-2 text-[11px] text-[var(--muted-foreground)]">
-                      <span className="flex h-5 w-5 items-center justify-center rounded bg-zinc-900 font-mono text-[9px] font-bold text-white dark:bg-zinc-100 dark:text-zinc-950">
-                        DM
-                      </span>
                       <span className="font-medium text-[var(--foreground)]">DocuMind</span>
                       {msg.telemetry?.retrieval_config.llm_model && (
                         <>
@@ -250,10 +362,14 @@ export function ChatWorkspace({
                             remarkPlugins={[remarkGfm]}
                             components={{
                               h1: ({ children }) => (
-                                <h1 className="mt-4 mb-2 text-lg font-semibold tracking-tight">{children}</h1>
+                                <h1 className="mt-4 mb-2 text-lg font-semibold tracking-tight">
+                                  {children}
+                                </h1>
                               ),
                               h2: ({ children }) => (
-                                <h2 className="mt-4 mb-2 text-base font-semibold tracking-tight">{children}</h2>
+                                <h2 className="mt-4 mb-2 text-base font-semibold tracking-tight">
+                                  {children}
+                                </h2>
                               ),
                               h3: ({ children }) => (
                                 <h3 className="mt-3 mb-1.5 text-sm font-semibold">{children}</h3>
@@ -267,7 +383,9 @@ export function ChatWorkspace({
                               ),
                               li: ({ children }) => <li className="leading-relaxed">{children}</li>,
                               strong: ({ children }) => (
-                                <strong className="font-semibold text-[var(--foreground)]">{children}</strong>
+                                <strong className="font-semibold text-[var(--foreground)]">
+                                  {children}
+                                </strong>
                               ),
                               blockquote: ({ children }) => (
                                 <blockquote className="my-2 border-l-2 border-[var(--border)] pl-3 text-[var(--muted-foreground)]">
@@ -279,9 +397,61 @@ export function ChatWorkspace({
                                   {children}
                                 </code>
                               ),
+                              a: ({ href, children }) => {
+                                if (href?.startsWith("#docmind-cite-")) {
+                                  const raw = href.slice("#docmind-cite-".length);
+                                  const sep = raw.lastIndexOf("~");
+                                  const encodedFile = sep >= 0 ? raw.slice(0, sep) : raw;
+                                  const pageNum =
+                                    sep >= 0 ? Number(raw.slice(sep + 1)) || 1 : 1;
+                                  let decodedFile = encodedFile;
+                                  try {
+                                    decodedFile = decodeURIComponent(encodedFile);
+                                  } catch {
+                                    // ignore malformed URI sequence
+                                  }
+                                  const match = findMatchingCitation(
+                                    msg.citations,
+                                    decodedFile,
+                                    pageNum
+                                  );
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (match && onOpenCitationInPdf) {
+                                          onOpenCitationInPdf(match);
+                                        } else {
+                                          onSelectCitations(
+                                            msg.citations,
+                                            `Focused on ${decodedFile}, page ${pageNum}.`,
+                                            match?.chunk_id
+                                          );
+                                        }
+                                      }}
+                                      title={`${decodedFile} — Page ${pageNum}`}
+                                      className="mx-0.5 inline-flex items-center rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0 font-mono text-[11px] font-medium leading-5 text-[var(--muted-foreground)] hover:border-zinc-400 hover:text-[var(--foreground)] dark:hover:border-zinc-600 cursor-pointer align-baseline"
+                                    >
+                                      {children}
+                                    </button>
+                                  );
+                                }
+                                return (
+                                  <a
+                                    href={href}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="underline underline-offset-2 hover:opacity-80"
+                                  >
+                                    {children}
+                                  </a>
+                                );
+                              },
                               table: ({ children }) => (
                                 <div className="my-3 overflow-x-auto rounded-md border border-[var(--border)]">
-                                  <table className="w-full border-collapse text-left text-xs">{children}</table>
+                                  <table className="w-full border-collapse text-left text-xs">
+                                    {children}
+                                  </table>
                                 </div>
                               ),
                               th: ({ children }) => (
@@ -290,11 +460,13 @@ export function ChatWorkspace({
                                 </th>
                               ),
                               td: ({ children }) => (
-                                <td className="border-b border-[var(--border)] px-3 py-2">{children}</td>
+                                <td className="border-b border-[var(--border)] px-3 py-2">
+                                  {children}
+                                </td>
                               ),
                             }}
                           >
-                            {msg.content}
+                            {renderedContent}
                           </ReactMarkdown>
                           {isStreamingMsg && (
                             <span
@@ -306,34 +478,37 @@ export function ChatWorkspace({
                       )}
                     </div>
 
-                    {/* Minimal clickable page references */}
-                    {uniqueCitations.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {uniqueCitations.slice(0, 5).map((c) => (
-                          <button
-                            key={c.chunk_id}
-                            type="button"
-                            onClick={() =>
-                              onSelectCitations(
-                                msg.citations,
-                                `Focused on ${c.filename}, page ${c.page_number}.`,
-                                c.chunk_id
-                              )
-                            }
-                            className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[11px] text-[var(--muted-foreground)] hover:border-zinc-400 hover:text-[var(--foreground)] dark:hover:border-zinc-600 cursor-pointer"
-                            title={`${c.filename} — Page ${c.page_number}`}
-                          >
-                            <span>p.{c.page_number}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Quiet editorial actions row */}
+                    {/* Merged quiet editorial footer row */}
                     {!isStreamingMsg && (
-                      <div className="flex flex-wrap items-center gap-4 pt-0.5 text-xs text-[var(--muted-foreground)]">
+                      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 pt-1 text-xs text-[var(--muted-foreground)]">
+                        {uniqueCitations.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            {uniqueCitations.slice(0, 5).map((c) => (
+                              <button
+                                key={c.chunk_id}
+                                type="button"
+                                onClick={() => {
+                                  if (onOpenCitationInPdf) {
+                                    onOpenCitationInPdf(c);
+                                  } else {
+                                    onSelectCitations(
+                                      msg.citations,
+                                      `Focused on ${c.filename}, page ${c.page_number}.`,
+                                      c.chunk_id
+                                    );
+                                  }
+                                }}
+                                className="rounded px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-[var(--muted-foreground)] hover:bg-black/[0.05] hover:text-[var(--foreground)] dark:hover:bg-white/[0.07] cursor-pointer"
+                                title={`${c.filename} — Page ${c.page_number}`}
+                              >
+                                p.{c.page_number}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
                         {!msg.insufficient_evidence && (
-                          <span className="inline-flex items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1.5 text-[11px]">
                             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                             Grounded
                           </span>
@@ -348,45 +523,47 @@ export function ChatWorkspace({
                                 `Showing ${msg.citations.length} retrieved excerpt(s) for this answer.`
                               )
                             }
-                            className="inline-flex items-center gap-1 hover:text-[var(--foreground)] cursor-pointer"
+                            className="inline-flex items-center gap-1 text-[11px] hover:text-[var(--foreground)] cursor-pointer"
                           >
                             <FileSearch className="h-3.5 w-3.5" />
                             {msg.citations.length} sources
                           </button>
                         )}
 
-                        {msg.telemetry && (
+                        <div className="flex items-center gap-3.5 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+                          {msg.telemetry && (
+                            <button
+                              type="button"
+                              onClick={() => toggleInspector(msg.id)}
+                              aria-expanded={inspectorOpen}
+                              aria-label="RAG Pipeline Inspector"
+                              className="inline-flex items-center gap-1 font-mono text-[11px] tabular-nums hover:text-[var(--foreground)] cursor-pointer"
+                            >
+                              <Activity className="h-3.5 w-3.5" />
+                              {inspectorOpen ? "Hide pipeline" : "Pipeline"} &middot;{" "}
+                              {msg.telemetry.retrieval_time_ms}ms / {msg.telemetry.llm_time_ms}ms
+                            </button>
+                          )}
+
                           <button
                             type="button"
-                            onClick={() => toggleInspector(msg.id)}
-                            aria-expanded={inspectorOpen}
-                            aria-label="RAG Pipeline Inspector"
-                            className="inline-flex items-center gap-1 font-mono text-[11px] hover:text-[var(--foreground)] cursor-pointer"
+                            onClick={() => void handleCopy(msg.id, msg.content)}
+                            aria-label="Copy answer"
+                            className="inline-flex items-center gap-1 text-[11px] hover:text-[var(--foreground)] cursor-pointer"
                           >
-                            <Activity className="h-3.5 w-3.5" />
-                            {inspectorOpen ? "Hide pipeline" : "Pipeline"} &middot;{" "}
-                            {msg.telemetry.retrieval_time_ms}ms / {msg.telemetry.llm_time_ms}ms
+                            {copiedId === msg.id ? (
+                              <>
+                                <Check className="h-3.5 w-3.5 text-emerald-500" />
+                                Copied
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3.5 w-3.5" />
+                                Copy
+                              </>
+                            )}
                           </button>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => void handleCopy(msg.id, msg.content)}
-                          aria-label="Copy answer"
-                          className="inline-flex items-center gap-1 hover:text-[var(--foreground)] cursor-pointer"
-                        >
-                          {copiedId === msg.id ? (
-                            <>
-                              <Check className="h-3.5 w-3.5 text-emerald-500" />
-                              Copied
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3.5 w-3.5" />
-                              Copy
-                            </>
-                          )}
-                        </button>
+                        </div>
                       </div>
                     )}
 
@@ -415,7 +592,7 @@ export function ChatWorkspace({
         <div className="bg-[var(--background)] px-4 pb-2 sm:px-8">
           <div
             role="alert"
-            className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300"
+            className="mx-auto flex max-w-[65ch] flex-wrap items-center justify-between gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300"
           >
             <div className="flex items-start gap-2">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -430,15 +607,18 @@ export function ChatWorkspace({
         </div>
       )}
 
-      {/* Floating Prompt Composer */}
+      {/* Auto-Expanding Prompt Composer with Stop Streaming */}
       <div className="bg-[var(--background)] px-4 pb-4 pt-2 sm:px-8">
-        <form onSubmit={(e) => void handleSubmit(e)} className="mx-auto max-w-2xl">
+        <form onSubmit={(e) => void handleSubmit(e)} className="mx-auto max-w-[65ch]">
           <div className="flex items-end gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] px-3.5 py-2.5 shadow-xs focus-within:border-zinc-400 dark:focus-within:border-zinc-600">
             <textarea
               ref={textareaRef}
               rows={1}
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(e) => {
+                setInput(e.target.value);
+                adjustTextareaHeight();
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
@@ -451,18 +631,40 @@ export function ChatWorkspace({
                   : "Upload a PDF or load the sample document first..."
               }
               aria-label="Ask a question about your documents"
-              className="max-h-36 flex-1 resize-none bg-transparent py-1 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none"
+              className="max-h-36 flex-1 resize-none overflow-y-auto bg-transparent py-1 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none"
             />
-            <Button
-              type="submit"
-              variant="primary"
-              size="icon"
-              disabled={isAsking || !input.trim()}
-              aria-label="Send question"
-              className="h-8 w-8 shrink-0 rounded-xl"
-            >
-              {isAsking ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
-            </Button>
+            {isAsking && onStopStreaming ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon"
+                onClick={onStopStreaming}
+                aria-label="Stop generating"
+                title="Stop generating"
+                className="h-8 w-8 shrink-0 rounded-xl"
+              >
+                <Square className="h-3.5 w-3.5 fill-current" />
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                variant="primary"
+                size="icon"
+                disabled={isAsking || !input.trim()}
+                aria-label="Send question"
+                className="h-8 w-8 shrink-0 rounded-xl"
+              >
+                {isAsking ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <ArrowUp className="h-4 w-4" />
+                )}
+              </Button>
+            )}
+          </div>
+          <div className="mt-1.5 hidden items-center justify-between px-1 text-[10px] text-[var(--muted-foreground)] sm:flex">
+            <span>Enter to send &middot; Shift+Enter for new line</span>
+            <span>Press / to focus</span>
           </div>
         </form>
       </div>

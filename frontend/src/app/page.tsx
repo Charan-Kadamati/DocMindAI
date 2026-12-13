@@ -1,479 +1,242 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
-import { ChatWorkspace } from "@/components/chat-workspace";
-import { DocumentSidebar } from "@/components/document-sidebar";
-import { HeaderNav } from "@/components/header-nav";
-import { ModelSettingsModal } from "@/components/model-settings-modal";
-import { PdfPreviewModal, type PdfPreviewTarget } from "@/components/pdf-preview-modal";
-import { SourcePanel } from "@/components/source-panel";
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import {
-  askQuestionStream,
-  clearConversation,
-  deleteDocument,
-  fetchHealth,
-  fetchSampleMetadata,
-  fetchSessionState,
-  loadSamplePdf,
-  refreshSuggestions,
-  resetSession,
-  uploadPdfs,
-} from "@/lib/api";
-import type {
-  ChatHistoryItem,
-  CitationItem,
-  DocumentRecord,
-  HealthResponse,
-  LLMConfig,
-  RetrievalMode,
-} from "@/lib/types";
+  ArrowRight,
+  CheckSquare,
+  FileSearch,
+  FileText,
+  Highlighter,
+  Layers,
+  Sparkles,
+  Zap,
+} from "lucide-react";
+import { HeaderNav } from "@/components/header-nav";
+import { fetchHealth } from "@/lib/api";
+import type { HealthResponse } from "@/lib/types";
 
-const LLM_SESSION_STORAGE_KEY = "documind_llm_config";
+const HIGHLIGHTS = [
+  {
+    icon: Layers,
+    accent: "text-indigo-600 bg-indigo-500/10 border-indigo-500/20 dark:text-indigo-300 dark:bg-indigo-400/10 dark:border-indigo-400/20",
+    title: "Hybrid FAISS + BM25",
+    detail: "Dense semantic vectors paired with exact lexical search.",
+  },
+  {
+    icon: Highlighter,
+    accent: "text-sky-600 bg-sky-500/10 border-sky-500/20 dark:text-sky-300 dark:bg-sky-400/10 dark:border-sky-400/20",
+    title: "Exact Page Highlights",
+    detail: "Click any inline citation to inspect highlighted PDF pages.",
+  },
+  {
+    icon: Zap,
+    accent: "text-emerald-600 bg-emerald-500/10 border-emerald-500/20 dark:text-emerald-300 dark:bg-emerald-400/10 dark:border-emerald-400/20",
+    title: "Live Streaming & BYOK",
+    detail: "Real-time Gemini answers, or bring ChatGPT & Claude keys.",
+  },
+];
 
-const DEFAULT_LLM_CONFIG: LLMConfig = {
-  provider: "gemini",
-  model: "gemini-3.5-flash-lite",
-  customApiKey: "",
-};
-
-export default function HomePage() {
+export default function LandingPage() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [documents, setDocuments] = useState<DocumentRecord[]>([]);
-  const [totalPages, setTotalPages] = useState(0);
-  const [totalChunks, setTotalChunks] = useState(0);
-  const [indexedVectors, setIndexedVectors] = useState(0);
-  const [history, setHistory] = useState<ChatHistoryItem[]>([]);
-  const [suggestedQuestions, setSuggestedQuestions] = useState<string[]>([]);
-
-  const [chunkSize, setChunkSize] = useState(500);
-  const [chunkOverlap, setChunkOverlap] = useState(100);
-  const [topK, setTopK] = useState(5);
-  const [retrievalMode, setRetrievalMode] = useState<RetrievalMode>("hybrid");
-
-  const [llmConfig, setLlmConfig] = useState<LLMConfig>(DEFAULT_LLM_CONFIG);
-  const [modelModalOpen, setModelModalOpen] = useState(false);
-
-  const [isUploading, setIsUploading] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [uploadWarnings, setUploadWarnings] = useState<string[]>([]);
-
-  const [isAsking, setIsAsking] = useState(false);
-  const [chatError, setChatError] = useState<string | null>(null);
-
-  const [activeCitations, setActiveCitations] = useState<CitationItem[]>([]);
-  const [evidenceNote, setEvidenceNote] = useState<string | undefined>(undefined);
-  const [highlightedChunkId, setHighlightedChunkId] = useState<string | null>(null);
-  const [rightPanelOpen, setRightPanelOpen] = useState(true);
-  const [mobileLeftOpen, setMobileLeftOpen] = useState(false);
-
-  const [isRefreshingSuggestions, setIsRefreshingSuggestions] = useState(false);
-  const [pdfPreviewTarget, setPdfPreviewTarget] = useState<PdfPreviewTarget | null>(null);
-
-  const applySessionPayload = useCallback(
-    (
-      sessionData: Awaited<ReturnType<typeof fetchSessionState>>,
-      sampleData: Awaited<ReturnType<typeof fetchSampleMetadata>>,
-      healthData: HealthResponse | null
-    ) => {
-      setDocuments(sessionData.documents);
-      setTotalPages(sessionData.total_pages);
-      setTotalChunks(sessionData.total_chunks);
-      setIndexedVectors(sessionData.indexed_vectors);
-      setHistory(sessionData.chat_history);
-      if (sessionData.documents.length > 0 && sessionData.suggested_questions.length > 0) {
-        setSuggestedQuestions(sessionData.suggested_questions);
-      } else if (sessionData.documents.length === 0) {
-        setSuggestedQuestions(sampleData.suggested_questions);
-      } else {
-        setSuggestedQuestions([]);
-      }
-      if (healthData) {
-        setHealth(healthData);
-      }
-
-      const latestAssistant = [...sessionData.chat_history]
-        .reverse()
-        .find((m) => m.role === "assistant");
-      if (latestAssistant) {
-        setActiveCitations(latestAssistant.citations || []);
-      }
-    },
-    []
-  );
-
-  const syncState = useCallback(async () => {
-    try {
-      const [sessionData, sampleData, healthData] = await Promise.all([
-        fetchSessionState(),
-        fetchSampleMetadata(),
-        fetchHealth().catch(() => null),
-      ]);
-      applySessionPayload(sessionData, sampleData, healthData);
-    } catch (err) {
-      setChatError(err instanceof Error ? err.message : "Failed to connect to backend.");
-    }
-  }, [applySessionPayload]);
 
   useEffect(() => {
-    let cancelled = false;
-    Promise.all([
-      fetchSessionState(),
-      fetchSampleMetadata(),
-      fetchHealth().catch(() => null),
-    ])
-      .then(([sessionData, sampleData, healthData]) => {
-        if (!cancelled) {
-          try {
-            const savedRaw = window.sessionStorage.getItem(LLM_SESSION_STORAGE_KEY);
-            if (savedRaw) {
-              const parsed = JSON.parse(savedRaw) as Partial<LLMConfig>;
-              if (parsed.provider && parsed.model) {
-                setLlmConfig({
-                  provider: parsed.provider,
-                  model: parsed.model,
-                  customApiKey: parsed.customApiKey || "",
-                  baseUrl: parsed.baseUrl,
-                });
-              }
-            }
-          } catch {
-            // ignore invalid sessionStorage state
-          }
-          applySessionPayload(sessionData, sampleData, healthData);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setChatError(err instanceof Error ? err.message : "Failed to connect to backend.");
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [applySessionPayload]);
-
-  const handleSaveLlmConfig = (next: LLMConfig) => {
-    setLlmConfig(next);
-    setChatError(null);
-    try {
-      window.sessionStorage.setItem(LLM_SESSION_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // ignore storage failure
-    }
-  };
-
-  const handleUploadFiles = async (files: File[]) => {
-    setIsUploading(true);
-    setUploadError(null);
-    setUploadWarnings([]);
-    try {
-      const res = await uploadPdfs(files, chunkSize, chunkOverlap, llmConfig);
-      setUploadWarnings(res.warnings);
-      if (res.suggested_questions.length > 0) {
-        setSuggestedQuestions(res.suggested_questions);
-      }
-      await syncState();
-    } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Failed to upload PDF.");
-    } finally {
-      setIsUploading(false);
-    }
-  };
-
-  const handleRefreshSuggestions = async () => {
-    if (documents.length === 0 || isRefreshingSuggestions) return;
-    setIsRefreshingSuggestions(true);
-    try {
-      const questions = await refreshSuggestions(llmConfig);
-      setSuggestedQuestions(questions);
-    } catch (err) {
-      setChatError(err instanceof Error ? err.message : "Failed to refresh suggestions.");
-    } finally {
-      setIsRefreshingSuggestions(false);
-    }
-  };
-
-  const handleLoadSample = async () => {
-    setIsUploading(true);
-    setUploadError(null);
-    setUploadWarnings([]);
-    try {
-      await loadSamplePdf(chunkSize, chunkOverlap);
-      await syncState();
-    } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Failed to load sample PDF.");
-    } finally {
-      setIsUploading(false);
-    }
-  };
-
-  const handleDeleteDocument = async (docId: string) => {
-    setUploadError(null);
-    try {
-      await deleteDocument(docId);
-      await syncState();
-    } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Failed to delete document.");
-    }
-  };
-
-  const handleSendQuestion = async (question: string) => {
-    setIsAsking(true);
-    setChatError(null);
-    setHighlightedChunkId(null);
-
-    const stamp = Date.now();
-    const optimisticUserMsg: ChatHistoryItem = {
-      id: `pending-user-${stamp}`,
-      role: "user",
-      content: question,
-      timestamp: new Date().toISOString(),
-      citations: [],
-      grounded: true,
-      insufficient_evidence: false,
-    };
-    const streamingAssistantId = `streaming-assistant-${stamp}`;
-    const streamingAssistantMsg: ChatHistoryItem = {
-      id: streamingAssistantId,
-      role: "assistant",
-      content: "",
-      timestamp: new Date().toISOString(),
-      citations: [],
-      grounded: true,
-      insufficient_evidence: false,
-    };
-    const previousHistory = history;
-    setHistory([...previousHistory, optimisticUserMsg, streamingAssistantMsg]);
-
-    try {
-      const res = await askQuestionStream(question, topK, retrievalMode, llmConfig, {
-        onMeta: (meta) => {
-          setActiveCitations(meta.citations);
-          setEvidenceNote(meta.evidence_note);
-          if (meta.citations.length > 0) {
-            setRightPanelOpen(true);
-          }
-          setHistory((prev) =>
-            prev.map((m) =>
-              m.id === streamingAssistantId
-                ? {
-                    ...m,
-                    citations: meta.citations,
-                    insufficient_evidence: meta.insufficient_evidence,
-                  }
-                : m
-            )
-          );
-        },
-        onDelta: (deltaText) => {
-          setHistory((prev) =>
-            prev.map((m) =>
-              m.id === streamingAssistantId ? { ...m, content: m.content + deltaText } : m
-            )
-          );
-        },
-      });
-      setHistory(res.history);
-      setActiveCitations(res.citations);
-      setEvidenceNote(res.evidence_note);
-      setRightPanelOpen(true);
-    } catch (err) {
-      setHistory(previousHistory);
-      setChatError(err instanceof Error ? err.message : "Failed to generate answer.");
-    } finally {
-      setIsAsking(false);
-    }
-  };
-
-  const handleClearChat = async () => {
-    setChatError(null);
-    setHighlightedChunkId(null);
-    try {
-      await clearConversation();
-      setHistory([]);
-      setActiveCitations([]);
-      setEvidenceNote(undefined);
-    } catch (err) {
-      setChatError(err instanceof Error ? err.message : "Failed to clear conversation.");
-    }
-  };
-
-  const handleResetSession = async () => {
-    setUploadError(null);
-    setChatError(null);
-    setHighlightedChunkId(null);
-    try {
-      await resetSession();
-      setDocuments([]);
-      setTotalPages(0);
-      setTotalChunks(0);
-      setIndexedVectors(0);
-      setHistory([]);
-      setActiveCitations([]);
-      setEvidenceNote(undefined);
-      setUploadWarnings([]);
-    } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Failed to reset session.");
-    }
-  };
+    void fetchHealth().then(setHealth).catch(() => null);
+  }, []);
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[var(--background)]">
-      <HeaderNav
-        health={health}
-        llmConfig={llmConfig}
-        onOpenModelModal={() => setModelModalOpen(true)}
-        onToggleLeftSidebar={() => setMobileLeftOpen((v) => !v)}
-        onToggleRightPanel={() => setRightPanelOpen((v) => !v)}
-        rightPanelOpen={rightPanelOpen}
-        citationCount={activeCitations.length}
+    <div className="relative min-h-screen overflow-hidden bg-slate-50 text-slate-900 dark:bg-[#070b14] dark:text-slate-100">
+      {/* Soft atmospheric backdrop glow — balanced in light and dark modes */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[560px] bg-[radial-gradient(ellipse_80%_60%_at_50%_-10%,rgba(14,165,233,0.16),rgba(99,102,241,0.08)_45%,transparent_75%)] dark:bg-[radial-gradient(ellipse_80%_60%_at_50%_-10%,rgba(56,189,248,0.18),rgba(99,102,241,0.10)_45%,transparent_75%)]"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-24 left-1/2 h-72 w-[720px] -translate-x-1/2 rounded-full bg-gradient-to-r from-indigo-500/10 via-sky-500/10 to-emerald-500/10 blur-3xl dark:from-indigo-500/15 dark:via-sky-400/15 dark:to-emerald-400/15"
       />
 
-      <main className="relative flex min-h-0 flex-1 overflow-hidden">
-        {/* Desktop Left Sidebar */}
-        <div className="hidden w-72 shrink-0 lg:block">
-          <DocumentSidebar
-            documents={documents}
-            totalPages={totalPages}
-            totalChunks={totalChunks}
-            indexedVectors={indexedVectors}
-            chunkSize={chunkSize}
-            chunkOverlap={chunkOverlap}
-            topK={topK}
-            retrievalMode={retrievalMode}
-            onChangeChunkSize={setChunkSize}
-            onChangeChunkOverlap={setChunkOverlap}
-            onChangeTopK={setTopK}
-            onChangeRetrievalMode={setRetrievalMode}
-            onUploadFiles={handleUploadFiles}
-            onLoadSample={handleLoadSample}
-            onDeleteDocument={handleDeleteDocument}
-            onPreviewDocument={(doc) =>
-              setPdfPreviewTarget({
-                documentId: doc.document_id,
-                filename: doc.filename,
-                pageNumber: 1,
-                pageCount: doc.page_count,
-              })
-            }
-            onResetSession={handleResetSession}
-            isUploading={isUploading}
-            uploadError={uploadError}
-            uploadWarnings={uploadWarnings}
-            onDismissError={() => setUploadError(null)}
-          />
-        </div>
+      <HeaderNav health={health} />
 
-        {/* Mobile Left Sidebar Drawer */}
-        {mobileLeftOpen && (
-          <div className="fixed inset-0 z-40 flex lg:hidden">
-            <div className="w-72 max-w-[85vw] shadow-xl">
-              <DocumentSidebar
-                documents={documents}
-                totalPages={totalPages}
-                totalChunks={totalChunks}
-                indexedVectors={indexedVectors}
-                chunkSize={chunkSize}
-                chunkOverlap={chunkOverlap}
-                topK={topK}
-                retrievalMode={retrievalMode}
-                onChangeChunkSize={setChunkSize}
-                onChangeChunkOverlap={setChunkOverlap}
-                onChangeTopK={setTopK}
-                onChangeRetrievalMode={setRetrievalMode}
-                onUploadFiles={handleUploadFiles}
-                onLoadSample={handleLoadSample}
-                onDeleteDocument={handleDeleteDocument}
-                onPreviewDocument={(doc) => {
-                  setMobileLeftOpen(false);
-                  setPdfPreviewTarget({
-                    documentId: doc.document_id,
-                    filename: doc.filename,
-                    pageNumber: 1,
-                    pageCount: doc.page_count,
-                  });
-                }}
-                onResetSession={handleResetSession}
-                isUploading={isUploading}
-                uploadError={uploadError}
-                uploadWarnings={uploadWarnings}
-                onDismissError={() => setUploadError(null)}
-                onCloseMobile={() => setMobileLeftOpen(false)}
-              />
+      <main className="relative">
+        {/* Centered Simple Hero */}
+        <section className="mx-auto max-w-5xl px-4 pt-14 pb-12 sm:px-6 sm:pt-20 sm:pb-16">
+          <div className="animate-fade-in mx-auto max-w-2xl text-center">
+            <div className="inline-flex items-center gap-2 rounded-full border border-sky-500/25 bg-sky-500/10 px-3.5 py-1 font-mono text-[11px] font-medium text-sky-700 dark:border-sky-400/25 dark:bg-sky-400/10 dark:text-sky-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.75)]" />
+              <span>Hybrid RAG &middot; FAISS + BM25 &middot; Grounded PDF Q&amp;A</span>
             </div>
-            <div
-              className="flex-1 bg-black/40"
-              onClick={() => setMobileLeftOpen(false)}
-            />
-          </div>
-        )}
 
-        {/* Central Chat Area */}
-        <ChatWorkspace
-          documents={documents}
-          history={history}
-          suggestedQuestions={suggestedQuestions}
-          retrievalMode={retrievalMode}
-          isAsking={isAsking}
-          isRefreshingSuggestions={isRefreshingSuggestions}
-          chatError={chatError}
-          onSendQuestion={handleSendQuestion}
-          onClearChat={handleClearChat}
-          onLoadSample={handleLoadSample}
-          onRefreshSuggestions={handleRefreshSuggestions}
-          onOpenModelModal={() => setModelModalOpen(true)}
-          onSelectCitations={(citations, note, chunkId) => {
-            setActiveCitations(citations);
-            setEvidenceNote(note);
-            setHighlightedChunkId(chunkId ?? null);
-            setRightPanelOpen(true);
-          }}
-        />
+            <h1 className="mt-6 text-4xl font-semibold tracking-tight text-slate-900 dark:text-white sm:text-5xl sm:leading-[1.12]">
+              Ask your PDFs anything.{" "}
+              <span className="bg-gradient-to-r from-indigo-600 via-sky-600 to-emerald-600 bg-clip-text text-transparent dark:from-sky-300 dark:via-cyan-200 dark:to-emerald-300">
+                Verify every claim on the exact page.
+              </span>
+            </h1>
 
-        {/* Collapsible Right Source Panel */}
-        {rightPanelOpen && (
-          <div className="fixed inset-y-12 right-0 z-30 w-88 max-w-[90vw] shadow-lg xl:static xl:z-auto xl:w-96 xl:shrink-0 xl:shadow-none">
-            <SourcePanel
-              citations={activeCitations}
-              evidenceNote={evidenceNote}
-              highlightedChunkId={highlightedChunkId}
-              onOpenCitationInPdf={(cite) => {
-                const doc = documents.find((d) => d.document_id === cite.document_id);
-                setPdfPreviewTarget({
-                  documentId: cite.document_id,
-                  filename: cite.filename,
-                  pageNumber: cite.page_number,
-                  pageCount: doc?.page_count || cite.page_number,
-                  highlightExcerpt: cite.excerpt,
-                  similarityScore: cite.similarity_score,
-                  scoreLabel: cite.score_label,
-                });
-              }}
-              onClose={() => setRightPanelOpen(false)}
-            />
+            <p className="mx-auto mt-4 max-w-xl text-base leading-relaxed text-slate-600 dark:text-slate-400">
+              Upload technical PDFs, stream citation-backed answers in real time, and inspect
+              highlighted source pages side-by-side.
+            </p>
+
+            <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+              <Link
+                href="/workspace"
+                className="inline-flex h-11 items-center gap-2 rounded-lg bg-gradient-to-r from-indigo-600 to-sky-600 px-6 text-sm font-medium text-white shadow-md shadow-sky-600/20 transition-all hover:brightness-110 dark:from-sky-400 dark:to-emerald-400 dark:text-slate-950 dark:shadow-sky-500/20"
+              >
+                <span>Open Workspace</span>
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+
+              <Link
+                href="/workspace?sample=1"
+                className="inline-flex h-11 items-center gap-2 rounded-lg border border-slate-200 bg-white/80 px-5 text-sm font-medium text-slate-800 backdrop-blur-sm transition-colors hover:border-sky-500/40 hover:bg-white dark:border-white/15 dark:bg-white/[0.04] dark:text-slate-100 dark:hover:border-sky-400/40 dark:hover:bg-white/[0.08]"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                <span>Try with Sample PDF</span>
+              </Link>
+
+              <Link
+                href="/how-it-works"
+                className="inline-flex h-11 items-center px-3 text-sm font-medium text-slate-600 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+              >
+                How It Works
+              </Link>
+            </div>
           </div>
-        )}
+
+          {/* Clean 3-Pane Preview Card */}
+          <div className="mx-auto mt-12 max-w-4xl overflow-hidden rounded-2xl border border-slate-200/90 bg-white/95 shadow-xl shadow-slate-900/5 backdrop-blur-sm dark:border-sky-400/15 dark:bg-[#0d1322]/90 dark:shadow-2xl dark:shadow-black/50">
+            {/* Minimal Window Bar */}
+            <div className="flex items-center justify-between border-b border-slate-200/80 bg-slate-100/70 px-4 py-2.5 text-[11px] text-slate-500 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-400">
+              <div className="flex items-center gap-2 font-mono">
+                <span className="inline-block h-2 w-2 rounded-full bg-sky-500" />
+                <span className="font-semibold text-slate-900 dark:text-slate-100">DocuMind</span>
+                <span>/</span>
+                <span>workspace</span>
+              </div>
+              <Link
+                href="/workspace?sample=1"
+                className="inline-flex items-center gap-1 font-medium text-sky-700 hover:underline dark:text-sky-300"
+              >
+                <span>Launch interactive session</span>
+                <ArrowRight className="h-3 w-3" />
+              </Link>
+            </div>
+
+            {/* 3-Pane Preview Strip */}
+            <div className="grid divide-y divide-slate-200/80 dark:divide-white/10 md:grid-cols-12 md:divide-x md:divide-y-0">
+              {/* Left Sidebar Preview */}
+              <div className="space-y-3 bg-slate-50/70 p-4 dark:bg-white/[0.02] md:col-span-3">
+                <div className="flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  <span>Documents</span>
+                  <span className="font-mono tabular-nums">1 &middot; 5p</span>
+                </div>
+                <div className="flex items-start gap-2 rounded-lg border border-sky-500/25 bg-sky-500/10 px-2.5 py-2 text-xs dark:border-sky-400/20 dark:bg-sky-400/10">
+                  <CheckSquare className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
+                  <div className="min-w-0">
+                    <div className="truncate font-medium text-slate-900 dark:text-slate-100">
+                      NovaSphere_Handbook.pdf
+                    </div>
+                    <div className="font-mono text-[10px] tabular-nums text-slate-500 dark:text-slate-400">
+                      5 chunks &middot; scoped
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Center Grounded Answer Preview */}
+              <div className="space-y-3 p-5 md:col-span-5">
+                <div className="flex justify-end">
+                  <span className="rounded-xl bg-indigo-500/10 px-3 py-1.5 text-xs font-medium text-indigo-950 dark:bg-indigo-400/15 dark:text-indigo-100">
+                    What are the production SLAs?
+                  </span>
+                </div>
+                <div className="space-y-2 text-xs leading-relaxed">
+                  <div className="flex items-center gap-1.5 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                    <span className="font-sans font-medium text-slate-900 dark:text-slate-100">
+                      DocuMind
+                    </span>
+                    <span>&middot;</span>
+                    <span>{health?.llm_model || "gemini-3.5-flash-lite"}</span>
+                  </div>
+                  <p className="text-slate-700 dark:text-slate-200">
+                    NovaSphere targets <strong>99.95%</strong> monthly availability, P95 retrieval
+                    under <strong>120 ms</strong>, and <strong>15 MB</strong> max PDF upload{" "}
+                    <Link
+                      href="/workspace?sample=1"
+                      className="inline-flex items-center rounded border border-sky-500/30 bg-sky-500/10 px-1 font-mono text-[10px] font-medium text-sky-700 hover:bg-sky-500/20 dark:border-sky-400/30 dark:bg-sky-400/15 dark:text-sky-300"
+                    >
+                      p.1
+                    </Link>
+                    .
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3 pt-1 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                    <span className="inline-flex items-center gap-1.5 font-sans text-emerald-700 dark:text-emerald-400">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      Grounded
+                    </span>
+                    <span className="inline-flex items-center gap-1 font-sans">
+                      <FileSearch className="h-3 w-3" />5 sources
+                    </span>
+                    <span className="tabular-nums">12.6ms</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Docked Highlighted PDF Reader Preview */}
+              <div className="space-y-2.5 bg-slate-50/50 p-4 dark:bg-white/[0.015] md:col-span-4">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-slate-800 dark:text-slate-200">
+                    <FileText className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                    Split-View PDF
+                  </span>
+                  <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                    Highlight &middot; p.1
+                  </span>
+                </div>
+                <div className="rounded-lg border border-slate-200/80 bg-white p-3 text-[11px] leading-relaxed text-slate-600 dark:border-white/10 dark:bg-[#090d16] dark:text-slate-400">
+                  <p className="font-mono text-[10px] font-medium text-slate-900 dark:text-slate-200">
+                    2. Production Service Level Agreements
+                  </p>
+                  <p className="mt-1.5">
+                    Monthly API Availability SLA:{" "}
+                    <mark className="rounded-xs bg-amber-300/70 px-0.5 text-slate-950 dark:bg-amber-400/35 dark:text-amber-100">
+                      99.95% uptime measured across regional health probes
+                    </mark>
+                    . Retrieval P95 under 120 ms.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Minimal 3-Column Feature Strip */}
+          <div className="mx-auto mt-10 grid max-w-4xl grid-cols-1 gap-4 sm:grid-cols-3">
+            {HIGHLIGHTS.map((item) => {
+              const Icon = item.icon;
+              return (
+                <div
+                  key={item.title}
+                  className="flex items-start gap-3 rounded-xl border border-slate-200/80 bg-white/70 p-4 backdrop-blur-sm dark:border-white/10 dark:bg-white/[0.025]"
+                >
+                  <div className={`mt-0.5 rounded-lg border p-2 ${item.accent}`}>
+                    <Icon className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h2 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      {item.title}
+                    </h2>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                      {item.detail}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
       </main>
-
-      {modelModalOpen && (
-        <ModelSettingsModal
-          open={modelModalOpen}
-          config={llmConfig}
-          defaultServerModel={health?.llm_model || "gemini-3.5-flash-lite"}
-          onSave={handleSaveLlmConfig}
-          onClose={() => setModelModalOpen(false)}
-        />
-      )}
-
-      {pdfPreviewTarget && (
-        <PdfPreviewModal
-          key={`${pdfPreviewTarget.documentId}:${pdfPreviewTarget.pageNumber}:${
-            pdfPreviewTarget.highlightExcerpt || ""
-          }`}
-          target={pdfPreviewTarget}
-          onClose={() => setPdfPreviewTarget(null)}
-        />
-      )}
     </div>
   );
 }

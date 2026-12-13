@@ -124,7 +124,7 @@ export function ModelSettingsModal({
       aria-modal="true"
       aria-labelledby="model-settings-title"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] shadow-2xl">
+      <div className="animate-fade-in w-full max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
           <div className="flex items-center gap-2.5">

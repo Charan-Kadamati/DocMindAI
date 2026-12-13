@@ -78,6 +78,17 @@ export function HeaderNav({
                 : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
             )}
           >
+            Home
+          </Link>
+          <Link
+            href="/workspace"
+            className={cn(
+              "rounded-md px-2.5 py-1 text-xs font-medium",
+              pathname === "/workspace"
+                ? "bg-[var(--surface-muted)] text-[var(--foreground)]"
+                : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+            )}
+          >
             Workspace
           </Link>
           <Link
@@ -159,6 +170,15 @@ export function HeaderNav({
         >
           {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
         </Button>
+
+        {pathname !== "/workspace" && (
+          <Link
+            href="/workspace"
+            className="hidden rounded-lg bg-[var(--foreground)] px-3 py-1.5 text-xs font-medium text-[var(--background)] hover:opacity-90 sm:inline-flex"
+          >
+            Open Workspace
+          </Link>
+        )}
       </div>
     </header>
   );

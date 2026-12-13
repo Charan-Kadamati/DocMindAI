@@ -253,19 +253,25 @@ Full step-by-step details are documented in [docs/DEPLOYMENT.md](docs/DEPLOYMENT
 
 ## Screenshots (Dark Mode 2x Retina HD Captures)
 
-### 1. Grounded Document Q&A Workspace + Retrieved Evidence Panel
+### 1. Architectural Hero Landing Page (`/`)
+![DocuMind AI Hero Landing Page](docs/screenshots/hero-dark.png)
+
+### 2. Grounded Document Q&A Workspace + Docked Split-View PDF Reader (`/workspace`)
 ![DocuMind AI Workspace Dark](docs/screenshots/workspace-dark.png)
 
-### 2. Live RAG Pipeline Inspector (Hybrid FAISS + BM25 Telemetry)
+### 3. Live RAG Pipeline Inspector (Hybrid FAISS + BM25 Telemetry)
 ![DocuMind AI Pipeline Inspector](docs/screenshots/workspace-inspector.png)
 
-### 3. Multi-Provider Model & Custom API Key Modal
+### 4. Full-Screen Highlighted PDF Reader Modal
+![DocuMind AI PDF Preview](docs/screenshots/pdf-preview.png)
+
+### 5. Multi-Provider Model & Custom API Key Modal
 ![DocuMind AI Model Picker](docs/screenshots/model-modal.png)
 
-### 4. Initial 3-Pane Workspace & Sample Prompts
+### 6. Clean Empty Workspace & Sample Prompts
 ![DocuMind AI Workspace Empty](docs/screenshots/workspace-empty.png)
 
-### 5. Interactive "How It Works" Architecture & Telemetry Page
+### 7. Interactive "How It Works" Architecture & Telemetry Page
 ![DocuMind AI How It Works](docs/screenshots/how-it-works.png)
 
 ---

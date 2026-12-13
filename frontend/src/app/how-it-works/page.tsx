@@ -141,7 +141,7 @@ export default function HowItWorksPage() {
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border)] pb-6">
           <div>
             <Link
-              href="/"
+              href="/workspace"
               className="inline-flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
@@ -155,7 +155,7 @@ export default function HowItWorksPage() {
               FAISS vector retrieval, and grounded Gemini synthesis.
             </p>
           </div>
-          <Link href="/">
+          <Link href="/workspace">
             <Button variant="primary">Open Workspace</Button>
           </Link>
         </div>

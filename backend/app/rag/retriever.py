@@ -58,9 +58,22 @@ class DocumentRetriever:
         top_k: int = 5,
         min_similarity_threshold: float = 0.20,
         retrieval_mode: str = "hybrid",
+        allowed_document_ids: Sequence[str] | None = None,
     ) -> RetrievalResult:
         """Retrieve top-k chunks and measure actual retrieval latency in milliseconds."""
         t0 = time.perf_counter()
+
+        allowed_set = {doc_id for doc_id in (allowed_document_ids or []) if doc_id}
+        if allowed_document_ids is not None and not allowed_set:
+            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            return RetrievalResult(
+                chunks=[],
+                retrieval_time_ms=elapsed_ms,
+                top_score=0.0,
+                top_bm25_score=0.0,
+                lexical_rescue_triggered=False,
+                insufficient_evidence=True,
+            )
 
         if vector_store.total_vectors == 0 or not chunk_records:
             elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
@@ -74,10 +87,20 @@ class DocumentRetriever:
             )
 
         mode = (retrieval_mode or "hybrid").strip().lower()
-        candidate_depth = min(vector_store.total_vectors, max(top_k * 4, 25))
+        candidate_depth = (
+            vector_store.total_vectors
+            if allowed_set
+            else min(vector_store.total_vectors, max(top_k * 4, 25))
+        )
 
         query_vec = self.embedding_service.embed_query(query)
-        dense_hits = vector_store.search(query_vec, top_k=candidate_depth)
+        raw_dense_hits = vector_store.search(query_vec, top_k=candidate_depth)
+        dense_hits = [
+            (idx, score)
+            for idx, score in raw_dense_hits
+            if 0 <= idx < len(chunk_records)
+            and (not allowed_set or chunk_records[idx].document_id in allowed_set)
+        ][: max(top_k * 4, 25)]
         dense_scores: Dict[int, float] = {idx: score for idx, score in dense_hits}
         dense_ranks: Dict[int, int] = {idx: rank for rank, (idx, _) in enumerate(dense_hits, start=1)}
 
@@ -86,8 +109,27 @@ class DocumentRetriever:
         bm25_ranks: Dict[int, int] = {}
 
         if mode == "hybrid":
-            bm25_index = BM25LexicalIndex(chunk_records)
-            bm25_hits = bm25_index.search(query, top_k=candidate_depth)
+            if allowed_set:
+                scoped_pairs = [
+                    (orig_idx, chunk)
+                    for orig_idx, chunk in enumerate(chunk_records)
+                    if chunk.document_id in allowed_set
+                ]
+                scoped_records = [chunk for _, chunk in scoped_pairs]
+                bm25_index = BM25LexicalIndex(scoped_records)
+                raw_bm25 = bm25_index.search(query, top_k=min(len(scoped_records), max(top_k * 4, 25)))
+                bm25_hits = [
+                    BM25Hit(
+                        chunk_index=scoped_pairs[h.chunk_index][0],
+                        raw_score=h.raw_score,
+                        normalized_score=h.normalized_score,
+                        term_coverage=h.term_coverage,
+                    )
+                    for h in raw_bm25
+                ]
+            else:
+                bm25_index = BM25LexicalIndex(chunk_records)
+                bm25_hits = bm25_index.search(query, top_k=candidate_depth)
             bm25_map = {h.chunk_index: h for h in bm25_hits}
             bm25_ranks = {h.chunk_index: rank for rank, h in enumerate(bm25_hits, start=1)}
 

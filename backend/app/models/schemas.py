@@ -145,6 +145,7 @@ class ChatRequest(BaseModel):
     top_k: Optional[int] = Field(default=None, ge=1, le=20)
     min_similarity_threshold: Optional[float] = Field(default=None, ge=0.0, le=1.0)
     retrieval_mode: Optional[str] = Field(default="hybrid")
+    document_ids: Optional[List[str]] = Field(default=None, max_length=20)
     llm_provider: Optional[str] = Field(default="gemini")
     llm_model: Optional[str] = Field(default=None, max_length=120)
     llm_base_url: Optional[str] = Field(default=None, max_length=300)

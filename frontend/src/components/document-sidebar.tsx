@@ -1,25 +1,34 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
+  CheckSquare,
   ChevronDown,
   ChevronRight,
   Eye,
   FileText,
   Loader2,
+  Plus,
   RotateCcw,
   SlidersHorizontal,
+  Square,
   Trash2,
-  Upload,
   X,
 } from "lucide-react";
 import type { DocumentRecord, RetrievalMode } from "@/lib/types";
 import { cn, formatBytes } from "@/lib/utils";
 import { Button } from "./ui/primitives";
 
+const UPLOAD_STAGE_LABELS = [
+  "Extracting PDF pages...",
+  "Splitting overlapping chunks...",
+  "Embedding & indexing FAISS...",
+];
+
 interface DocumentSidebarProps {
   documents: DocumentRecord[];
+  selectedDocIds: string[] | null;
   totalPages: number;
   totalChunks: number;
   indexedVectors: number;
@@ -27,6 +36,8 @@ interface DocumentSidebarProps {
   chunkOverlap: number;
   topK: number;
   retrievalMode: RetrievalMode;
+  onToggleDocSelection?: (docId: string) => void;
+  onSelectAllDocs?: () => void;
   onChangeChunkSize: (val: number) => void;
   onChangeChunkOverlap: (val: number) => void;
   onChangeTopK: (val: number) => void;
@@ -45,6 +56,7 @@ interface DocumentSidebarProps {
 
 export function DocumentSidebar({
   documents,
+  selectedDocIds,
   totalPages,
   totalChunks,
   indexedVectors,
@@ -52,6 +64,8 @@ export function DocumentSidebar({
   chunkOverlap,
   topK,
   retrievalMode,
+  onToggleDocSelection,
+  onSelectAllDocs,
   onChangeChunkSize,
   onChangeChunkOverlap,
   onChangeTopK,
@@ -68,26 +82,55 @@ export function DocumentSidebar({
   onCloseMobile,
 }: DocumentSidebarProps) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [isDragging, setIsDragging] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [uploadStageIdx, setUploadStageIdx] = useState(0);
+
+  useEffect(() => {
+    if (!isUploading) return;
+    const timer = setInterval(() => {
+      setUploadStageIdx((i) => (i + 1) % UPLOAD_STAGE_LABELS.length);
+    }, 900);
+    return () => clearInterval(timer);
+  }, [isUploading]);
 
   const handleFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
+    setUploadStageIdx(0);
     await onUploadFiles(Array.from(fileList));
-    if (inputRef.current) {
-      inputRef.current.value = "";
-    }
+    if (inputRef.current) inputRef.current.value = "";
   };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragOver(false);
+    await handleFiles(e.dataTransfer.files);
+  };
+
+  const activeCount =
+    selectedDocIds === null ? documents.length : selectedDocIds.length;
+  const isFiltered =
+    selectedDocIds !== null && documents.length > 0 && selectedDocIds.length < documents.length;
 
   return (
     <aside
-      aria-label="Document management sidebar"
-      className="flex h-full w-full flex-col border-r border-[var(--border)] bg-[var(--surface)]"
+      aria-label="Documents and retrieval settings"
+      onDragOver={(e) => {
+        e.preventDefault();
+        setIsDragOver(true);
+      }}
+      onDragLeave={() => setIsDragOver(false)}
+      onDrop={handleDrop}
+      className={cn(
+        "flex h-full w-full flex-col border-r border-[var(--border)] bg-[var(--surface)] transition-colors",
+        isDragOver && "bg-[var(--surface-muted)]"
+      )}
     >
-      <div className="flex h-11 items-center justify-between border-b border-[var(--border)] px-4">
-        <span className="text-xs font-medium text-[var(--foreground)]">Knowledge Base</span>
+      {/* Flat Sidebar Header */}
+      <div className="flex h-11 shrink-0 items-center justify-between px-4">
+        <span className="text-xs font-medium text-[var(--foreground)]">Documents</span>
         <div className="flex items-center gap-2">
-          <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
+          <span className="font-mono text-[11px] tabular-nums text-[var(--muted-foreground)]">
             {documents.length} &middot; {totalPages}p &middot; {indexedVectors} vecs
           </span>
           {onCloseMobile && (
@@ -104,164 +147,186 @@ export function DocumentSidebar({
         </div>
       </div>
 
-      <div className="flex-1 space-y-4 overflow-y-auto p-3.5">
-        {/* Upload Zone */}
-        <div className="space-y-2">
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDragging(true);
-            }}
-            onDragLeave={() => setIsDragging(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setIsDragging(false);
-              void handleFiles(e.dataTransfer.files);
-            }}
-            onClick={() => inputRef.current?.click()}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                inputRef.current?.click();
-              }
-            }}
-            role="button"
-            tabIndex={0}
-            aria-label="Upload PDF documents via drag and drop or file picker"
-            className={cn(
-              "flex cursor-pointer items-center gap-3 rounded-lg border border-dashed px-3 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400",
-              isDragging
-                ? "border-zinc-900 bg-[var(--surface-muted)] dark:border-zinc-200"
-                : "border-[var(--border)] bg-[var(--surface-elevated)] hover:border-zinc-400 dark:hover:border-zinc-600"
-            )}
-          >
-            <input
-              ref={inputRef}
-              type="file"
-              accept=".pdf,application/pdf"
-              multiple
-              className="hidden"
-              onChange={(e) => void handleFiles(e.target.files)}
-            />
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--surface)] text-[var(--muted-foreground)]">
-              {isUploading ? (
-                <Loader2 className="h-4 w-4 animate-spin text-[var(--foreground)]" />
-              ) : (
-                <Upload className="h-4 w-4" />
-              )}
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-[var(--foreground)]">
-                {isUploading ? "Indexing PDF..." : "Drop PDFs or browse"}
-              </p>
-              <p className="text-[11px] text-[var(--muted-foreground)]">
-                Up to 15 MB &middot; multi-PDF
-              </p>
-            </div>
-          </div>
-
+      <div className="flex-1 space-y-5 overflow-y-auto px-3 pb-3">
+        {/* Upload Action + Multi-Stage Status + Quiet Sample Action */}
+        <div className="space-y-2 px-1">
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".pdf,application/pdf"
+            multiple
+            className="hidden"
+            onChange={(e) => void handleFiles(e.target.files)}
+          />
           <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void onLoadSample()}
+            variant="primary"
+            size="md"
             disabled={isUploading}
+            onClick={() => inputRef.current?.click()}
             className="w-full justify-center"
           >
-            Load Sample PDF (NovaSphere Spec)
+            {isUploading ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                {UPLOAD_STAGE_LABELS[uploadStageIdx]}
+              </>
+            ) : (
+              <>
+                <Plus className="h-3.5 w-3.5" />
+                Add PDF
+              </>
+            )}
           </Button>
+          <div className="flex items-center justify-between text-[11px] text-[var(--muted-foreground)]">
+            <span>Drop anywhere &middot; max 15 MB</span>
+            <button
+              type="button"
+              disabled={isUploading}
+              onClick={() => void onLoadSample()}
+              className="font-medium text-[var(--foreground)]/80 hover:text-[var(--foreground)] hover:underline cursor-pointer disabled:opacity-45"
+            >
+              Try sample
+            </button>
+          </div>
         </div>
 
         {uploadError && (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-md border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-700 dark:text-red-300"
+            className="mx-1 flex items-start gap-2 rounded-md bg-red-500/10 p-2.5 text-xs text-red-700 dark:text-red-300"
           >
             <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <div className="flex-1 leading-snug">{uploadError}</div>
-            <button onClick={onDismissError} aria-label="Dismiss upload error" className="opacity-70 hover:opacity-100">
+            <button
+              type="button"
+              onClick={onDismissError}
+              aria-label="Dismiss upload error"
+              className="opacity-70 hover:opacity-100 cursor-pointer"
+            >
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
         )}
 
         {uploadWarnings.length > 0 && (
-          <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] leading-snug text-amber-800 dark:text-amber-300">
+          <div className="mx-1 rounded-md bg-amber-500/10 p-2.5 text-[11px] leading-snug text-amber-800 dark:text-amber-300">
             {uploadWarnings.map((w, i) => (
               <p key={i}>{w}</p>
             ))}
           </div>
         )}
 
-        {/* Indexed Documents */}
+        {/* Borderless Document Rows with Scope Checkboxes */}
         <div>
-          <div className="mb-1.5 flex items-center justify-between px-0.5">
+          <div className="mb-1.5 flex items-center justify-between px-1">
             <span className="text-[11px] font-medium text-[var(--muted-foreground)]">
-              Documents ({documents.length})
+              Indexed ({activeCount}/{documents.length})
             </span>
-            <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
-              {totalChunks} chunks
-            </span>
+            {isFiltered && onSelectAllDocs ? (
+              <button
+                type="button"
+                onClick={onSelectAllDocs}
+                className="text-[11px] text-[var(--foreground)]/80 hover:underline cursor-pointer"
+              >
+                Select all
+              </button>
+            ) : (
+              <span className="font-mono text-[11px] tabular-nums text-[var(--muted-foreground)]">
+                {totalChunks} chunks
+              </span>
+            )}
           </div>
 
           {documents.length === 0 ? (
-            <p className="rounded-lg border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-3 text-xs text-[var(--muted-foreground)]">
+            <p className="px-1 py-3 text-xs text-[var(--muted-foreground)]">
               No PDFs in this session yet.
             </p>
           ) : (
-            <ul className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)] bg-[var(--surface-elevated)]">
-              {documents.map((doc) => (
-                <li key={doc.document_id} className="group flex items-start justify-between gap-1.5 px-3 py-2.5">
-                  <div className="min-w-0 flex-1">
-                    <button
-                      type="button"
-                      onClick={() => onPreviewDocument?.(doc)}
-                      className="flex w-full items-center gap-1.5 text-left cursor-pointer hover:underline"
-                      title={`Preview ${doc.filename}`}
-                    >
-                      <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--muted-foreground)]" />
-                      <span className="truncate text-xs font-medium text-[var(--foreground)]">
-                        {doc.filename}
-                      </span>
-                    </button>
-                    <div className="mt-0.5 pl-5 font-mono text-[10px] text-[var(--muted-foreground)]">
-                      {doc.page_count}p &middot; {doc.chunk_count} chunks &middot;{" "}
-                      {formatBytes(doc.file_size_bytes)}
-                      {doc.is_sample ? " · sample" : ""}
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-0.5">
-                    {onPreviewDocument && (
+            <ul className="space-y-0.5">
+              {documents.map((doc) => {
+                const isChecked =
+                  selectedDocIds === null || selectedDocIds.includes(doc.document_id);
+
+                return (
+                  <li
+                    key={doc.document_id}
+                    className={cn(
+                      "group flex items-start justify-between gap-1.5 rounded-lg px-2 py-2 transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.05]",
+                      !isChecked && "opacity-55"
+                    )}
+                  >
+                    {onToggleDocSelection && documents.length > 1 && (
                       <button
                         type="button"
-                        onClick={() => onPreviewDocument(doc)}
-                        aria-label={`Preview ${doc.filename}`}
-                        title={`Preview ${doc.filename}`}
-                        className="rounded p-1 text-[var(--muted-foreground)] opacity-70 hover:bg-[var(--surface-muted)] hover:text-[var(--foreground)] hover:opacity-100 cursor-pointer"
+                        onClick={() => onToggleDocSelection(doc.document_id)}
+                        aria-label={`Include ${doc.filename} in search`}
+                        aria-pressed={isChecked}
+                        title={
+                          isChecked ? "Included in search scope" : "Excluded from search scope"
+                        }
+                        className="mt-0.5 shrink-0 text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
                       >
-                        <Eye className="h-3.5 w-3.5" />
+                        {isChecked ? (
+                          <CheckSquare className="h-3.5 w-3.5 text-[var(--foreground)]" />
+                        ) : (
+                          <Square className="h-3.5 w-3.5" />
+                        )}
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => void onDeleteDocument(doc.document_id)}
-                      aria-label={`Delete ${doc.filename}`}
-                      className="rounded p-1 text-[var(--muted-foreground)] opacity-70 hover:bg-[var(--surface-muted)] hover:text-red-600 hover:opacity-100 dark:hover:text-red-400 cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </li>
-              ))}
+
+                    <div className="min-w-0 flex-1">
+                      <button
+                        type="button"
+                        onClick={() => onPreviewDocument?.(doc)}
+                        className="flex w-full items-center gap-1.5 text-left cursor-pointer hover:underline"
+                        title={`Preview ${doc.filename}`}
+                      >
+                        <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--muted-foreground)]" />
+                        <span className="truncate text-xs font-medium text-[var(--foreground)]">
+                          {doc.filename}
+                        </span>
+                      </button>
+                      <div className="mt-0.5 pl-5 font-mono text-[10px] tabular-nums text-[var(--muted-foreground)]">
+                        {doc.page_count}p &middot; {doc.chunk_count} chunks &middot;{" "}
+                        {formatBytes(doc.file_size_bytes)}
+                        {doc.is_sample ? " · sample" : ""}
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-0.5 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+                      {onPreviewDocument && (
+                        <button
+                          type="button"
+                          onClick={() => onPreviewDocument(doc)}
+                          aria-label={`Preview ${doc.filename}`}
+                          title={`Preview ${doc.filename}`}
+                          className="rounded p-1 text-[var(--muted-foreground)] hover:bg-black/[0.06] hover:text-[var(--foreground)] dark:hover:bg-white/[0.08] cursor-pointer"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void onDeleteDocument(doc.document_id)}
+                        aria-label={`Delete ${doc.filename}`}
+                        className="rounded p-1 text-[var(--muted-foreground)] hover:bg-black/[0.06] hover:text-red-600 dark:hover:bg-white/[0.08] dark:hover:text-red-400 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
 
-        {/* Essential Retrieval Settings */}
+        {/* Collapsible Retrieval Settings */}
         <div className="border-t border-[var(--border)] pt-3">
           <button
             type="button"
             onClick={() => setShowSettings((v) => !v)}
-            className="flex w-full items-center justify-between py-1 text-xs font-medium text-[var(--foreground)] cursor-pointer"
+            className="flex w-full items-center justify-between px-1 py-1 text-xs font-medium text-[var(--foreground)] cursor-pointer"
           >
             <span className="flex items-center gap-1.5">
               {showSettings ? (
@@ -272,121 +337,104 @@ export function DocumentSidebar({
               <SlidersHorizontal className="h-3 w-3 text-[var(--muted-foreground)]" />
               Retrieval Config
             </span>
-            <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
+            <span className="font-mono text-[11px] tabular-nums text-[var(--muted-foreground)]">
               {retrievalMode} &middot; k={topK}
             </span>
           </button>
 
           {showSettings && (
-            <div className="mt-2.5 space-y-3 rounded-lg border border-[var(--border)] bg-[var(--surface-elevated)] p-3 text-xs">
+            <div className="animate-fade-in mt-2.5 space-y-3 px-1 text-xs">
               <div>
-                <div className="mb-1.5 text-[var(--muted-foreground)]">Search mode</div>
-                <div className="grid grid-cols-2 gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => onChangeRetrievalMode("hybrid")}
-                    className={cn(
-                      "rounded py-1 text-[11px] font-medium cursor-pointer",
-                      retrievalMode === "hybrid"
-                        ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950"
-                        : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                    )}
-                  >
-                    Hybrid (BM25+FAISS)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onChangeRetrievalMode("semantic")}
-                    className={cn(
-                      "rounded py-1 text-[11px] font-medium cursor-pointer",
-                      retrievalMode === "semantic"
-                        ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950"
-                        : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                    )}
-                  >
-                    Semantic (FAISS)
-                  </button>
+                <div className="mb-1 text-[11px] text-[var(--muted-foreground)]">
+                  Search mode
+                </div>
+                <div className="grid grid-cols-2 gap-1 rounded-md border border-[var(--border)] bg-[var(--background)] p-0.5">
+                  {(["hybrid", "semantic"] as RetrievalMode[]).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => onChangeRetrievalMode(mode)}
+                      className={cn(
+                        "rounded py-1 text-[11px] font-medium capitalize transition-colors cursor-pointer",
+                        retrievalMode === mode
+                          ? "bg-[var(--surface-muted)] text-[var(--foreground)]"
+                          : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                      )}
+                    >
+                      {mode}
+                    </button>
+                  ))}
                 </div>
               </div>
 
               <div>
-                <div className="mb-1 flex justify-between">
-                  <label htmlFor="chunk-size-input" className="text-[var(--muted-foreground)]">
-                    Chunk size
-                  </label>
-                  <span className="font-mono">{chunkSize} tok</span>
+                <div className="mb-1 flex justify-between text-[11px]">
+                  <span className="text-[var(--muted-foreground)]">Chunk size</span>
+                  <span className="font-mono tabular-nums">{chunkSize} tok</span>
                 </div>
                 <input
-                  id="chunk-size-input"
                   type="range"
                   min={150}
                   max={1000}
                   step={50}
                   value={chunkSize}
                   onChange={(e) => {
-                    const next = Number(e.target.value);
-                    onChangeChunkSize(next);
-                    if (chunkOverlap >= next) {
-                      onChangeChunkOverlap(Math.max(0, next - 50));
+                    const nextSize = Number(e.target.value);
+                    onChangeChunkSize(nextSize);
+                    if (chunkOverlap >= nextSize) {
+                      onChangeChunkOverlap(Math.max(0, nextSize - 50));
                     }
                   }}
+                  aria-label="Chunk size in tokens"
                   className="w-full accent-zinc-900 dark:accent-zinc-100"
                 />
               </div>
 
               <div>
-                <div className="mb-1 flex justify-between">
-                  <label htmlFor="chunk-overlap-input" className="text-[var(--muted-foreground)]">
-                    Overlap
-                  </label>
-                  <span className="font-mono">{chunkOverlap} tok</span>
+                <div className="mb-1 flex justify-between text-[11px]">
+                  <span className="text-[var(--muted-foreground)]">Overlap</span>
+                  <span className="font-mono tabular-nums">{chunkOverlap} tok</span>
                 </div>
                 <input
-                  id="chunk-overlap-input"
                   type="range"
                   min={0}
                   max={Math.max(0, chunkSize - 50)}
                   step={25}
                   value={chunkOverlap}
                   onChange={(e) => onChangeChunkOverlap(Number(e.target.value))}
+                  aria-label="Chunk overlap in tokens"
                   className="w-full accent-zinc-900 dark:accent-zinc-100"
                 />
               </div>
 
               <div>
-                <div className="mb-1 flex justify-between">
-                  <label htmlFor="topk-input" className="text-[var(--muted-foreground)]">
-                    Top-K chunks
-                  </label>
-                  <span className="font-mono">{topK}</span>
+                <div className="mb-1 flex justify-between text-[11px]">
+                  <span className="text-[var(--muted-foreground)]">Top-K chunks</span>
+                  <span className="font-mono tabular-nums">{topK}</span>
                 </div>
                 <input
-                  id="topk-input"
                   type="range"
                   min={1}
-                  max={12}
+                  max={10}
                   step={1}
                   value={topK}
                   onChange={(e) => onChangeTopK(Number(e.target.value))}
+                  aria-label="Top K retrieved chunks"
                   className="w-full accent-zinc-900 dark:accent-zinc-100"
                 />
               </div>
-
-              <p className="text-[11px] leading-snug text-[var(--muted-foreground)]">
-                Chunk settings apply to next upload; search mode &amp; Top-K apply immediately.
-              </p>
             </div>
           )}
         </div>
       </div>
 
-      <div className="flex items-center justify-end border-t border-[var(--border)] px-3.5 py-2.5">
+      {/* Footer Reset */}
+      <div className="border-t border-[var(--border)] p-3">
         <Button
           variant="ghost"
           size="sm"
           onClick={() => void onResetSession()}
-          disabled={isUploading}
-          className="text-[var(--muted-foreground)] hover:text-red-600 dark:hover:text-red-400"
+          className="w-full justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
         >
           <RotateCcw className="h-3.5 w-3.5" />
           Reset session

@@ -128,6 +128,7 @@ class RAGPipeline:
         llm_provider: str,
         llm_model: str | None,
         t_start: float,
+        allowed_document_ids: Sequence[str] | None = None,
     ) -> tuple[Any, List[CitationItem], RetrievalConfig, List[int], float, float, RAGAnswerResult | None]:
         """Execute retrieval and build citations/fast-path result if index empty or below threshold."""
         effective_top_k = top_k if top_k is not None else self.default_top_k
@@ -164,6 +165,7 @@ class RAGPipeline:
             top_k=effective_top_k,
             min_similarity_threshold=effective_threshold,
             retrieval_mode=retrieval_mode,
+            allowed_document_ids=allowed_document_ids,
         )
 
         citations: List[CitationItem] = [
@@ -321,6 +323,7 @@ class RAGPipeline:
         llm_model: str | None = None,
         custom_api_key: str | None = None,
         llm_base_url: str | None = None,
+        allowed_document_ids: Sequence[str] | None = None,
     ) -> RAGAnswerResult:
         """Retrieve relevant chunks and generate a grounded or AI-fallback answer."""
         t_start = time.perf_counter()
@@ -336,6 +339,7 @@ class RAGPipeline:
                 llm_provider=llm_provider,
                 llm_model=llm_model,
                 t_start=t_start,
+                allowed_document_ids=allowed_document_ids,
             )
         )
         if fast_result is not None:
@@ -379,6 +383,7 @@ class RAGPipeline:
         llm_model: str | None = None,
         custom_api_key: str | None = None,
         llm_base_url: str | None = None,
+        allowed_document_ids: Sequence[str] | None = None,
     ) -> Iterator[dict[str, Any]]:
         """Yield immediate retrieval metadata followed by streaming answer deltas and final result."""
         t_start = time.perf_counter()
@@ -394,6 +399,7 @@ class RAGPipeline:
                 llm_provider=llm_provider,
                 llm_model=llm_model,
                 t_start=t_start,
+                allowed_document_ids=allowed_document_ids,
             )
         )
         if fast_result is not None:

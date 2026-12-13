@@ -467,6 +467,7 @@ def chat_with_documents(
             llm_model=payload.llm_model,
             custom_api_key=x_llm_api_key,
             llm_base_url=payload.llm_base_url,
+            allowed_document_ids=payload.document_ids,
         )
     except LLMError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
@@ -532,6 +533,7 @@ def chat_with_documents_stream(
                 llm_model=payload.llm_model,
                 custom_api_key=x_llm_api_key,
                 llm_base_url=payload.llm_base_url,
+                allowed_document_ids=payload.document_ids,
             ):
                 etype = item["type"]
                 if etype == "meta":

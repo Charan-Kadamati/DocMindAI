@@ -215,7 +215,8 @@ export async function askQuestion(
   question: string,
   topK: number,
   retrievalMode: RetrievalMode = "hybrid",
-  llmConfig?: LLMConfig
+  llmConfig?: LLMConfig,
+  documentIds?: string[] | null
 ): Promise<ChatResponse> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -231,6 +232,7 @@ export async function askQuestion(
       question,
       top_k: topK,
       retrieval_mode: retrievalMode,
+      document_ids: documentIds && documentIds.length > 0 ? documentIds : undefined,
       llm_provider: llmConfig?.provider || "gemini",
       llm_model: llmConfig?.model.trim() || undefined,
       llm_base_url:
@@ -257,6 +259,10 @@ export async function askQuestionStream(
   callbacks?: {
     onMeta?: (meta: StreamMetaEvent) => void;
     onDelta?: (text: string) => void;
+  },
+  options?: {
+    documentIds?: string[] | null;
+    signal?: AbortSignal;
   }
 ): Promise<ChatResponse> {
   const sessionId = getOrCreateSessionId();
@@ -275,10 +281,13 @@ export async function askQuestionStream(
     response = await fetch(`${API_BASE_URL}/api/chat/stream`, {
       method: "POST",
       headers,
+      signal: options?.signal,
       body: JSON.stringify({
         question,
         top_k: topK,
         retrieval_mode: retrievalMode,
+        document_ids:
+          options?.documentIds && options.documentIds.length > 0 ? options.documentIds : undefined,
         llm_provider: llmConfig?.provider || "gemini",
         llm_model: llmConfig?.model.trim() || undefined,
         llm_base_url:
@@ -287,7 +296,10 @@ export async function askQuestionStream(
             : undefined,
       }),
     });
-  } catch {
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw err;
+    }
     throw new Error(
       `Cannot reach DocuMind AI backend at ${API_BASE_URL || "same-origin /api proxy"}. Ensure the FastAPI server is running.`
     );
