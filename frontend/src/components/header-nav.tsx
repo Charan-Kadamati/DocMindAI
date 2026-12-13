@@ -94,7 +94,7 @@ export function HeaderNav({
       </div>
 
       <div className="flex items-center gap-1.5 sm:gap-2">
-        {onOpenModelModal ? (
+        {onOpenModelModal && (
           <button
             type="button"
             onClick={onOpenModelModal}
@@ -119,18 +119,6 @@ export function HeaderNav({
             )}
             <ChevronDown className="h-3 w-3 text-[var(--muted-foreground)]" />
           </button>
-        ) : (
-          health && (
-            <div className="hidden items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 font-mono text-[11px] text-[var(--muted-foreground)] md:flex">
-              <span
-                className={cn(
-                  "h-1.5 w-1.5 rounded-full",
-                  health.gemini_configured ? "bg-emerald-500" : "bg-amber-500"
-                )}
-              />
-              <span>{health.gemini_configured ? health.llm_model : "API key missing"}</span>
-            </div>
-          )
         )}
 
         {onToggleRightPanel && (
@@ -159,7 +147,7 @@ export function HeaderNav({
           {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
         </Button>
 
-        {pathname !== "/workspace" && (
+        {pathname !== "/workspace" && pathname !== "/" && (
           <Link
             href="/workspace"
             className="hidden rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white shadow-2xs transition-colors hover:bg-indigo-500 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 sm:inline-flex"

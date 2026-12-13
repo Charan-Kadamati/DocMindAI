@@ -1,76 +1,60 @@
-"use client";
-
-import React, { useEffect, useState } from "react";
+import React from "react";
 import Link from "next/link";
-import {
-  ArrowRight,
-  CheckSquare,
-  FileSearch,
-  FileText,
-  Highlighter,
-  Layers,
-  Sparkles,
-  Zap,
-} from "lucide-react";
+import { ArrowRight, Highlighter, Layers, Sparkles, Zap } from "lucide-react";
 import { HeaderNav } from "@/components/header-nav";
-import { fetchHealth } from "@/lib/api";
-import type { HealthResponse } from "@/lib/types";
+import { LandingPreview } from "@/components/landing-preview";
 
 const HIGHLIGHTS = [
   {
     icon: Layers,
-    accent: "text-indigo-600 bg-indigo-500/10 border-indigo-500/20 dark:text-indigo-300 dark:bg-indigo-400/10 dark:border-indigo-400/20",
+    accent:
+      "text-indigo-600 bg-indigo-500/10 border-indigo-500/20 dark:text-indigo-300 dark:bg-indigo-400/10 dark:border-indigo-400/20",
     title: "Hybrid FAISS + BM25",
-    detail: "Dense semantic vectors paired with exact lexical search.",
+    detail: "Dense semantic vectors paired with exact lexical search via Reciprocal Rank Fusion.",
   },
   {
     icon: Highlighter,
-    accent: "text-sky-600 bg-sky-500/10 border-sky-500/20 dark:text-sky-300 dark:bg-sky-400/10 dark:border-sky-400/20",
+    accent:
+      "text-sky-600 bg-sky-500/10 border-sky-500/20 dark:text-sky-300 dark:bg-sky-400/10 dark:border-sky-400/20",
     title: "Exact Page Highlights",
-    detail: "Click any inline citation to inspect highlighted PDF pages.",
+    detail: "Click any inline citation to inspect highlighted passages on the rendered PDF page.",
   },
   {
     icon: Zap,
-    accent: "text-emerald-600 bg-emerald-500/10 border-emerald-500/20 dark:text-emerald-300 dark:bg-emerald-400/10 dark:border-emerald-400/20",
+    accent:
+      "text-emerald-600 bg-emerald-500/10 border-emerald-500/20 dark:text-emerald-300 dark:bg-emerald-400/10 dark:border-emerald-400/20",
     title: "Live Streaming & BYOK",
-    detail: "Real-time Gemini answers, or bring ChatGPT & Claude keys.",
+    detail: "Real-time Gemini answers, or bring ChatGPT, Claude, and OpenAI-compatible keys.",
   },
 ];
 
 export default function LandingPage() {
-  const [health, setHealth] = useState<HealthResponse | null>(null);
-
-  useEffect(() => {
-    void fetchHealth().then(setHealth).catch(() => null);
-  }, []);
-
   return (
-    <div className="relative min-h-screen overflow-hidden bg-[var(--background)] text-[var(--foreground)]">
-      {/* Subtle atmospheric backdrop glow aligned across light and dark surfaces */}
+    <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-[var(--background)] text-[var(--foreground)]">
+      {/* Subtle atmospheric backdrop glow */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 top-0 h-[520px] bg-[radial-gradient(ellipse_80%_55%_at_50%_-10%,rgba(14,165,233,0.12),rgba(99,102,241,0.06)_45%,transparent_75%)] dark:bg-[radial-gradient(ellipse_80%_55%_at_50%_-10%,rgba(56,189,248,0.12),rgba(99,102,241,0.07)_45%,transparent_75%)]"
       />
 
-      <HeaderNav health={health} />
+      <HeaderNav />
 
-      <main className="relative">
-        {/* Centered Simple Hero */}
-        <section className="mx-auto max-w-5xl px-4 pt-10 pb-10 sm:px-6 sm:pt-12 sm:pb-12">
-          <div className="animate-fade-in mx-auto max-w-2xl text-center">
-            <h1 className="text-3xl font-semibold tracking-tight text-slate-900 dark:text-white sm:text-5xl sm:leading-[1.1]">
+      <main className="relative flex-1">
+        <section className="mx-auto max-w-5xl px-4 pt-12 pb-10 sm:px-6 sm:pt-16 sm:pb-12">
+          <div className="animate-fade-in mx-auto max-w-3xl text-center">
+            <h1 className="text-3xl font-semibold tracking-tight text-slate-900 dark:text-white sm:text-[44px] sm:leading-[1.12]">
               Ask your PDFs anything.{" "}
-              <span className="bg-gradient-to-r from-indigo-600 via-sky-600 to-emerald-600 bg-clip-text text-transparent dark:from-sky-300 dark:via-cyan-200 dark:to-emerald-300">
+              <span className="block bg-gradient-to-r from-indigo-600 via-sky-600 to-emerald-600 bg-clip-text text-transparent dark:from-sky-300 dark:via-cyan-200 dark:to-emerald-300">
                 Verify every claim on the exact page.
               </span>
             </h1>
 
-            <p className="mx-auto mt-3.5 max-w-xl text-sm leading-relaxed text-[var(--muted-foreground)] sm:text-base">
+            <p className="mx-auto mt-4 max-w-xl text-sm leading-relaxed text-[var(--muted-foreground)] sm:text-base">
               Upload technical PDFs, stream citation-backed answers in real time, and inspect
               highlighted source pages side-by-side.
             </p>
 
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
               <Link
                 href="/workspace"
                 className="inline-flex h-10 items-center gap-2 rounded-lg bg-indigo-600 px-5 text-sm font-medium text-white shadow-sm shadow-indigo-600/15 transition-colors hover:bg-indigo-500 dark:bg-sky-500 dark:text-slate-950 dark:shadow-sky-500/15 dark:hover:bg-sky-400"
@@ -86,121 +70,10 @@ export default function LandingPage() {
                 <Sparkles className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
                 <span>Try with Sample PDF</span>
               </Link>
-
-              <Link
-                href="/how-it-works"
-                className="inline-flex h-10 items-center px-3 text-sm font-medium text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
-              >
-                How It Works
-              </Link>
             </div>
           </div>
 
-          {/* Clean 3-Pane Preview Card */}
-          <div className="mx-auto mt-9 max-w-4xl overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] shadow-xl shadow-slate-900/5 dark:shadow-2xl dark:shadow-black/50">
-            {/* Minimal Window Bar */}
-            <div className="flex items-center justify-between border-b border-slate-200/80 bg-slate-100/70 px-4 py-2.5 text-[11px] text-slate-500 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-400">
-              <div className="flex items-center gap-2 font-mono">
-                <span className="inline-block h-2 w-2 rounded-full bg-sky-500" />
-                <span className="font-semibold text-slate-900 dark:text-slate-100">DocuMind</span>
-                <span>/</span>
-                <span>workspace</span>
-              </div>
-              <Link
-                href="/workspace?sample=1"
-                className="inline-flex items-center gap-1 font-medium text-sky-700 hover:underline dark:text-sky-300"
-              >
-                <span>Launch interactive session</span>
-                <ArrowRight className="h-3 w-3" />
-              </Link>
-            </div>
-
-            {/* 3-Pane Preview Strip */}
-            <div className="grid divide-y divide-slate-200/80 dark:divide-white/10 md:grid-cols-12 md:divide-x md:divide-y-0">
-              {/* Left Sidebar Preview */}
-              <div className="space-y-3 bg-slate-50/70 p-4 dark:bg-white/[0.02] md:col-span-3">
-                <div className="flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                  <span>Documents</span>
-                  <span className="font-mono tabular-nums">1 &middot; 5p</span>
-                </div>
-                <div className="flex items-start gap-2 rounded-lg border border-sky-500/25 bg-sky-500/10 px-2.5 py-2 text-xs dark:border-sky-400/20 dark:bg-sky-400/10">
-                  <CheckSquare className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
-                  <div className="min-w-0">
-                    <div className="truncate font-medium text-slate-900 dark:text-slate-100">
-                      NovaSphere_Handbook.pdf
-                    </div>
-                    <div className="font-mono text-[10px] tabular-nums text-slate-500 dark:text-slate-400">
-                      5 chunks &middot; scoped
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Center Grounded Answer Preview */}
-              <div className="space-y-3 p-5 md:col-span-5">
-                <div className="flex justify-end">
-                  <span className="rounded-xl bg-indigo-500/10 px-3 py-1.5 text-xs font-medium text-indigo-950 dark:bg-indigo-400/15 dark:text-indigo-100">
-                    What are the production SLAs?
-                  </span>
-                </div>
-                <div className="space-y-2 text-xs leading-relaxed">
-                  <div className="flex items-center gap-1.5 font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                    <span className="font-sans font-medium text-slate-900 dark:text-slate-100">
-                      DocuMind
-                    </span>
-                    <span>&middot;</span>
-                    <span>{health?.llm_model || "gemini-3.5-flash-lite"}</span>
-                  </div>
-                  <p className="text-slate-700 dark:text-slate-200">
-                    NovaSphere targets <strong>99.95%</strong> monthly availability, P95 retrieval
-                    under <strong>120 ms</strong>, and <strong>15 MB</strong> max PDF upload{" "}
-                    <Link
-                      href="/workspace?sample=1"
-                      className="inline-flex items-center rounded border border-sky-500/30 bg-sky-500/10 px-1 font-mono text-[10px] font-medium text-sky-700 hover:bg-sky-500/20 dark:border-sky-400/30 dark:bg-sky-400/15 dark:text-sky-300"
-                    >
-                      p.1
-                    </Link>
-                    .
-                  </p>
-                  <div className="flex flex-wrap items-center gap-3 pt-1 font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                    <span className="inline-flex items-center gap-1.5 font-sans text-emerald-700 dark:text-emerald-400">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                      Grounded
-                    </span>
-                    <span className="inline-flex items-center gap-1 font-sans">
-                      <FileSearch className="h-3 w-3" />5 sources
-                    </span>
-                    <span className="tabular-nums">12.6ms</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Right Docked Highlighted PDF Reader Preview */}
-              <div className="space-y-2.5 bg-slate-50/50 p-4 dark:bg-white/[0.015] md:col-span-4">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="inline-flex items-center gap-1.5 font-medium text-slate-800 dark:text-slate-200">
-                    <FileText className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
-                    Split-View PDF
-                  </span>
-                  <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-700 dark:text-amber-300">
-                    Highlight &middot; p.1
-                  </span>
-                </div>
-                <div className="rounded-lg border border-slate-200/80 bg-white p-3 text-[11px] leading-relaxed text-slate-600 dark:border-white/10 dark:bg-[#090d16] dark:text-slate-400">
-                  <p className="font-mono text-[10px] font-medium text-slate-900 dark:text-slate-200">
-                    2. Production Service Level Agreements
-                  </p>
-                  <p className="mt-1.5">
-                    Monthly API Availability SLA:{" "}
-                    <mark className="rounded-xs bg-amber-300/70 px-0.5 text-slate-950 dark:bg-amber-400/35 dark:text-amber-100">
-                      99.95% uptime measured across regional health probes
-                    </mark>
-                    . Retrieval P95 under 120 ms.
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
+          <LandingPreview />
 
           {/* Minimal 3-Column Feature Strip */}
           <div className="mx-auto mt-7 grid max-w-4xl grid-cols-1 gap-4 sm:grid-cols-3">
@@ -209,16 +82,14 @@ export default function LandingPage() {
               return (
                 <div
                   key={item.title}
-                  className="flex items-start gap-3 rounded-xl border border-slate-200/80 bg-white/70 p-4 backdrop-blur-sm dark:border-white/10 dark:bg-white/[0.025]"
+                  className="flex items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)]/80 p-4"
                 >
                   <div className={`mt-0.5 rounded-lg border p-2 ${item.accent}`}>
                     <Icon className="h-4 w-4" />
                   </div>
                   <div>
-                    <h2 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                      {item.title}
-                    </h2>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                    <h2 className="text-xs font-semibold text-[var(--foreground)]">{item.title}</h2>
+                    <p className="mt-1 text-xs leading-relaxed text-[var(--muted-foreground)]">
                       {item.detail}
                     </p>
                   </div>
@@ -228,6 +99,15 @@ export default function LandingPage() {
           </div>
         </section>
       </main>
+
+      <footer className="border-t border-[var(--border)] px-4 py-4 sm:px-6">
+        <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-2 text-xs text-[var(--muted-foreground)] sm:flex-row">
+          <span>DocuMind AI &middot; FastAPI, PyMuPDF, all-MiniLM-L6-v2, FAISS &amp; BM25</span>
+          <Link href="/how-it-works" className="hover:text-[var(--foreground)]">
+            Pipeline Architecture &amp; Telemetry &rarr;
+          </Link>
+        </div>
+      </footer>
     </div>
   );
 }
