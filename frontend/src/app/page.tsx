@@ -402,6 +402,7 @@ export default function HomePage() {
           onClearChat={handleClearChat}
           onLoadSample={handleLoadSample}
           onRefreshSuggestions={handleRefreshSuggestions}
+          onOpenModelModal={() => setModelModalOpen(true)}
           onSelectCitations={(citations, note, chunkId) => {
             setActiveCitations(citations);
             setEvidenceNote(note);

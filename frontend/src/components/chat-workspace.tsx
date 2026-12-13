@@ -31,6 +31,7 @@ interface ChatWorkspaceProps {
   onClearChat: () => Promise<void>;
   onLoadSample: () => Promise<void>;
   onRefreshSuggestions?: () => Promise<void>;
+  onOpenModelModal?: () => void;
   onSelectCitations: (citations: CitationItem[], note?: string, chunkId?: string) => void;
 }
 
@@ -46,6 +47,7 @@ export function ChatWorkspace({
   onClearChat,
   onLoadSample,
   onRefreshSuggestions,
+  onOpenModelModal,
   onSelectCitations,
 }: ChatWorkspaceProps) {
   const [input, setInput] = useState("");
@@ -402,21 +404,31 @@ export function ChatWorkspace({
                 </div>
               )}
 
-              {chatError && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300"
-                >
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <span>{chatError}</span>
-                </div>
-              )}
-
               <div ref={bottomRef} />
             </div>
           )}
         </div>
       </div>
+
+      {/* Error banner rendered across BOTH empty state and active conversation */}
+      {chatError && (
+        <div className="bg-[var(--background)] px-4 pb-2 sm:px-8">
+          <div
+            role="alert"
+            className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300"
+          >
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>{chatError}</span>
+            </div>
+            {onOpenModelModal && /api key|gemini_api_key|model settings/i.test(chatError) && (
+              <Button size="sm" variant="secondary" onClick={onOpenModelModal}>
+                Open Model &amp; API Key
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Floating Prompt Composer */}
       <div className="bg-[var(--background)] px-4 pb-4 pt-2 sm:px-8">
