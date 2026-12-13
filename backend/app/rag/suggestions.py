@@ -7,9 +7,9 @@ import logging
 import re
 from typing import List, Sequence
 
-from backend.app.models.schemas import ChunkRecord, DocumentRecord
-from backend.app.rag.llm_client import GeminiLLMClient, LLMError
-from backend.app.rag.prompt_builder import sanitize_untrusted_text
+from ..models.schemas import ChunkRecord, DocumentRecord
+from .llm_client import GeminiLLMClient, LLMError
+from .prompt_builder import sanitize_untrusted_text
 
 logger = logging.getLogger("documind.suggestions")
 

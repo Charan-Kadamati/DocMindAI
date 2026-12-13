@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import List, Sequence, Tuple
 
-from backend.app.models.schemas import ChatHistoryItem, RetrievedChunk
+from ..models.schemas import ChatHistoryItem, RetrievedChunk
 
 _INJECTION_PATTERNS: Tuple[re.Pattern[str], ...] = (
     re.compile(r"ignore\s+(all\s+)?(previous|prior|above)\s+instructions?", re.IGNORECASE),

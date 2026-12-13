@@ -6,10 +6,10 @@ import time
 from dataclasses import dataclass
 from typing import Dict, List, Sequence
 
-from backend.app.models.schemas import ChunkRecord, RetrievedChunk
-from backend.app.rag.embeddings import EmbeddingService
-from backend.app.rag.lexical_search import BM25Hit, BM25LexicalIndex
-from backend.app.rag.vector_store import FaissVectorStore
+from ..models.schemas import ChunkRecord, RetrievedChunk
+from .embeddings import EmbeddingService
+from .lexical_search import BM25Hit, BM25LexicalIndex
+from .vector_store import FaissVectorStore
 
 _RRF_K = 60
 _DENSE_WEIGHT = 0.6

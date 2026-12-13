@@ -6,9 +6,9 @@ import re
 import uuid
 from typing import List
 
-from backend.app.models.schemas import ChunkRecord
-from backend.app.rag.pdf_processor import ExtractedDocument
-from backend.app.rag.prompt_builder import detect_prompt_injection
+from ..models.schemas import ChunkRecord
+from .pdf_processor import ExtractedDocument
+from .prompt_builder import detect_prompt_injection
 
 _TOKEN_RE = re.compile(r"\S+")
 

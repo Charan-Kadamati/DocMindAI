@@ -10,13 +10,13 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from backend.app.api.routes import router
-from backend.app.config import Settings, get_settings
-from backend.app.rag.embeddings import EmbeddingService
-from backend.app.rag.llm_client import GeminiLLMClient
-from backend.app.rag.pipeline import RAGPipeline
-from backend.app.services.security import SlidingWindowRateLimiter
-from backend.app.services.session_store import SessionStore
+from .api.routes import router
+from .config import Settings, get_settings
+from .rag.embeddings import EmbeddingService
+from .rag.llm_client import GeminiLLMClient
+from .rag.pipeline import RAGPipeline
+from .services.security import SlidingWindowRateLimiter
+from .services.session_store import SessionStore
 
 logging.basicConfig(
     level=logging.INFO,
@@ -115,4 +115,4 @@ def create_app(
     return app
 
 
-app = create_app()
+app: FastAPI = create_app()

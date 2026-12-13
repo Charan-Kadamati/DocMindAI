@@ -11,8 +11,8 @@ from typing import Iterator, List, Optional
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import StreamingResponse
 
-from backend.app.config import Settings
-from backend.app.models.schemas import (
+from ..config import Settings
+from ..models.schemas import (
     ChatHistoryItem,
     ChatRequest,
     ChatResponse,
@@ -27,12 +27,12 @@ from backend.app.models.schemas import (
     VerifyLLMRequest,
     VerifyLLMResponse,
 )
-from backend.app.rag.llm_client import LLMError
-from backend.app.rag.pdf_processor import PDFValidationError
-from backend.app.rag.pipeline import RAGPipeline
-from backend.app.rag.suggestions import SAMPLE_SUGGESTED_QUESTIONS, generate_suggested_questions
-from backend.app.services.security import SlidingWindowRateLimiter, get_client_rate_key, resolve_session_id
-from backend.app.services.session_store import SessionStore, SessionWorkspace
+from ..rag.llm_client import LLMError
+from ..rag.pdf_processor import PDFValidationError
+from ..rag.pipeline import RAGPipeline
+from ..rag.suggestions import SAMPLE_SUGGESTED_QUESTIONS, generate_suggested_questions
+from ..services.security import SlidingWindowRateLimiter, get_client_rate_key, resolve_session_id
+from ..services.session_store import SessionStore, SessionWorkspace
 
 logger = logging.getLogger("documind.api")
 
@@ -74,6 +74,7 @@ router = APIRouter()
 
 
 @router.get("/health", response_model=HealthResponse, tags=["System"])
+@router.get("/api/health", response_model=HealthResponse, tags=["System"])
 def health_check(request: Request) -> HealthResponse:
     settings: Settings = request.app.state.settings
     session_store: SessionStore = request.app.state.session_store

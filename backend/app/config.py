@@ -11,13 +11,37 @@ from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
 # Load root .env and backend/.env if present (never override explicit process env vars)
+_BACKEND_DIR = Path(__file__).resolve().parents[1]
 _ROOT_DIR = Path(__file__).resolve().parents[2]
 load_dotenv(_ROOT_DIR / ".env", override=False)
-load_dotenv(_ROOT_DIR / "backend" / ".env", override=False)
+load_dotenv(_BACKEND_DIR / ".env", override=False)
+
+
+def _default_session_storage_dir() -> Path:
+    explicit = os.getenv("SESSION_STORAGE_DIR", "").strip()
+    if explicit:
+        return Path(explicit).resolve()
+    if os.getenv("VERCEL"):
+        return Path("/tmp/documind_sessions").resolve()
+    return (_BACKEND_DIR / "storage" / "sessions").resolve()
+
+
+def _default_sample_pdf_path() -> Path:
+    repo_sample = _ROOT_DIR / "samples" / "NovaSphere_AI_Engineering_Handbook.pdf"
+    if repo_sample.exists():
+        return repo_sample
+    backend_sample = _BACKEND_DIR / "samples" / "NovaSphere_AI_Engineering_Handbook.pdf"
+    return backend_sample if backend_sample.exists() else repo_sample
 
 
 def _parse_cors_origins(raw: str) -> List[str]:
     origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
+    for env_host_key in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+        host = os.getenv(env_host_key, "").strip().rstrip("/")
+        if host:
+            origin = host if host.startswith("http") else f"https://{host}"
+            if origin not in origins:
+                origins.append(origin)
     return origins or ["http://localhost:3000", "http://127.0.0.1:3000"]
 
 
@@ -48,11 +72,7 @@ class Settings(BaseModel):
     max_docs_per_session: int = Field(default_factory=lambda: int(os.getenv("MAX_DOCS_PER_SESSION", "10")))
     max_chunks_per_session: int = Field(default_factory=lambda: int(os.getenv("MAX_CHUNKS_PER_SESSION", "2000")))
     session_ttl_seconds: int = Field(default_factory=lambda: int(os.getenv("SESSION_TTL_SECONDS", "3600")))
-    session_storage_dir: Path = Field(
-        default_factory=lambda: Path(
-            os.getenv("SESSION_STORAGE_DIR", str(_ROOT_DIR / "backend" / "storage" / "sessions"))
-        ).resolve()
-    )
+    session_storage_dir: Path = Field(default_factory=_default_session_storage_dir)
 
     # Rate limiting & timeouts
     rate_limit_requests: int = Field(default_factory=lambda: int(os.getenv("RATE_LIMIT_REQUESTS", "30")))
@@ -66,9 +86,7 @@ class Settings(BaseModel):
         )
     )
 
-    sample_pdf_path: Path = Field(
-        default_factory=lambda: _ROOT_DIR / "samples" / "NovaSphere_AI_Engineering_Handbook.pdf"
-    )
+    sample_pdf_path: Path = Field(default_factory=_default_sample_pdf_path)
 
     @property
     def max_upload_bytes(self) -> int:

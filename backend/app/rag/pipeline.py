@@ -10,7 +10,7 @@ from typing import Any, Iterator, List, Sequence
 
 import numpy as np
 
-from backend.app.models.schemas import (
+from ..models.schemas import (
     ChatHistoryItem,
     ChunkRecord,
     CitationItem,
@@ -18,17 +18,17 @@ from backend.app.models.schemas import (
     PipelineTelemetry,
     RetrievalConfig,
 )
-from backend.app.rag.chunker import chunk_document
-from backend.app.rag.embeddings import EmbeddingService
-from backend.app.rag.llm_client import GeminiLLMClient
-from backend.app.rag.pdf_processor import extract_pdf_pages
-from backend.app.rag.prompt_builder import (
+from .chunker import chunk_document
+from .embeddings import EmbeddingService
+from .llm_client import GeminiLLMClient
+from .pdf_processor import extract_pdf_pages
+from .prompt_builder import (
     build_grounded_prompt,
     build_system_instruction,
     detect_prompt_injection,
 )
-from backend.app.rag.retriever import DocumentRetriever
-from backend.app.rag.vector_store import FaissVectorStore
+from .retriever import DocumentRetriever
+from .vector_store import FaissVectorStore
 
 logger = logging.getLogger("documind.pipeline")
 

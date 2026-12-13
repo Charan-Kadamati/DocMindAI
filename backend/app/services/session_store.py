@@ -13,8 +13,8 @@ from typing import Dict, List
 
 import numpy as np
 
-from backend.app.models.schemas import ChatHistoryItem, ChunkRecord, DocumentRecord
-from backend.app.rag.vector_store import FaissVectorStore
+from ..models.schemas import ChatHistoryItem, ChunkRecord, DocumentRecord
+from ..rag.vector_store import FaissVectorStore
 
 logger = logging.getLogger("documind.sessions")
 

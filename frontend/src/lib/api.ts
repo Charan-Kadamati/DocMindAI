@@ -11,7 +11,7 @@ import type {
 } from "./types";
 
 const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "http://localhost:8000";
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "";
 
 const SESSION_STORAGE_KEY = "documind_session_id";
 
@@ -62,7 +62,7 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
     });
   } catch {
     throw new Error(
-      `Cannot reach DocuMind AI backend at ${API_BASE_URL}. Ensure the FastAPI server is running.`
+      `Cannot reach DocuMind AI backend at ${API_BASE_URL || "same-origin /api proxy"}. Ensure the FastAPI server is running.`
     );
   }
 
@@ -88,7 +88,7 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export async function fetchHealth(): Promise<HealthResponse> {
-  return apiFetch<HealthResponse>("/health");
+  return apiFetch<HealthResponse>("/api/health");
 }
 
 export async function fetchSampleMetadata(): Promise<SampleMetadataResponse> {
@@ -252,7 +252,7 @@ export async function askQuestionStream(
     });
   } catch {
     throw new Error(
-      `Cannot reach DocuMind AI backend at ${API_BASE_URL}. Ensure the FastAPI server is running.`
+      `Cannot reach DocuMind AI backend at ${API_BASE_URL || "same-origin /api proxy"}. Ensure the FastAPI server is running.`
     );
   }
 

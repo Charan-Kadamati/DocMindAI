@@ -8,7 +8,7 @@ from typing import List, Sequence
 
 from rank_bm25 import BM25Okapi
 
-from backend.app.models.schemas import ChunkRecord
+from ..models.schemas import ChunkRecord
 
 _STOPWORDS = frozenset(
     {
