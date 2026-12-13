@@ -99,15 +99,6 @@ export default function LandingPage() {
           </div>
         </section>
       </main>
-
-      <footer className="border-t border-[var(--border)] px-4 py-4 sm:px-6">
-        <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-2 text-xs text-[var(--muted-foreground)] sm:flex-row">
-          <span>DocuMind AI &middot; FastAPI, PyMuPDF, all-MiniLM-L6-v2, FAISS &amp; BM25</span>
-          <Link href="/how-it-works" className="hover:text-[var(--foreground)]">
-            Pipeline Architecture &amp; Telemetry &rarr;
-          </Link>
-        </div>
-      </footer>
     </div>
   );
 }
