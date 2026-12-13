@@ -153,6 +153,9 @@ async def upload_documents(
                 chunk_size=eff_chunk_size,
                 chunk_overlap=eff_chunk_overlap,
                 is_sample=False,
+                custom_api_key=x_llm_api_key,
+                llm_provider=(llm_provider or "gemini").strip().lower(),
+                llm_model=llm_model,
             )
             staged_ingests.append((ingested, raw_bytes))
         except PDFValidationError as exc:
@@ -189,6 +192,10 @@ async def upload_documents(
         )
         session_store.save_pdf_bytes(session_id, ingested.document.document_id, pdf_bytes)
         uploaded_docs.append(ingested.document)
+        if ingested.used_ocr:
+            warnings.append(
+                f"'{ingested.document.filename}' had no embedded text layer; extracted text via Gemini Vision OCR."
+            )
         flagged_count = sum(1 for c in ingested.chunks if c.injection_flagged)
         if flagged_count > 0:
             warnings.append(

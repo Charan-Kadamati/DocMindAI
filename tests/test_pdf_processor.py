@@ -54,3 +54,30 @@ def test_reject_image_only_empty_text_pdf():
     doc.close()
     with pytest.raises(PDFValidationError, match="No extractable text found"):
         extract_pdf_pages(raw, "scanned.pdf")
+
+
+def test_scanned_image_pdf_ocr_fallback():
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.draw_rect(pymupdf.Rect(40, 40, 260, 140), color=(0, 0, 0), fill=(0.9, 0.9, 0.9))
+    raw_scanned = doc.tobytes()
+    doc.close()
+
+    # Without an OCR callback, image/drawing-only PDFs still reject cleanly
+    with pytest.raises(PDFValidationError):
+        extract_pdf_pages(raw_scanned, "scanned_scan.pdf")
+
+    seen_calls = []
+
+    def fake_ocr(page_num: int, img_bytes: bytes) -> str:
+        seen_calls.append((page_num, len(img_bytes)))
+        return f"Scanned Page {page_num}: Quarterly SOC2 audit passed with zero critical findings."
+
+    extracted = extract_pdf_pages(raw_scanned, "scanned_scan.pdf", ocr_page_fn=fake_ocr)
+    assert extracted.used_ocr is True
+    assert len(seen_calls) == 1
+    assert seen_calls[0][1] > 100
+    assert extracted.page_count == 1
+    assert "Quarterly SOC2 audit" in extracted.pages[0].text

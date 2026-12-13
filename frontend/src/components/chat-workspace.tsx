@@ -305,7 +305,7 @@ export function ChatWorkspace({
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
-                    <BrandMark className="h-6 w-6" />
+                    <BrandMark />
                     <span className="text-xs font-medium text-[var(--muted-foreground)]">
                       DocuMind Assistant
                     </span>

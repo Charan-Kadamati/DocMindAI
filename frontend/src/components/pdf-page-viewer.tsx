@@ -148,7 +148,7 @@ export function PdfPageViewer({ target, compact = false, onExpand }: PdfPageView
               disabled={pageNumber <= 1 || isLoading}
               onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
               aria-label="Previous PDF page"
-              className="h-6 w-6 rounded-none"
+              className="h-8 w-8 rounded-none sm:h-6 sm:w-6"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
             </Button>
@@ -161,7 +161,7 @@ export function PdfPageViewer({ target, compact = false, onExpand }: PdfPageView
               disabled={pageNumber >= target.pageCount || isLoading}
               onClick={() => setPageNumber((p) => Math.min(target.pageCount, p + 1))}
               aria-label="Next PDF page"
-              className="h-6 w-6 rounded-none"
+              className="h-8 w-8 rounded-none sm:h-6 sm:w-6"
             >
               <ChevronRight className="h-3.5 w-3.5" />
             </Button>
@@ -173,7 +173,7 @@ export function PdfPageViewer({ target, compact = false, onExpand }: PdfPageView
             onClick={() => setNightPaper((n) => !n)}
             aria-label={nightPaper ? "Standard PDF paper" : "Dark mode PDF paper"}
             title={nightPaper ? "Standard paper" : "Invert PDF for dark mode"}
-            className={`h-6 w-6 ${nightPaper ? "text-sky-600 dark:text-sky-400" : ""}`}
+            className={`h-8 w-8 sm:h-6 sm:w-6 ${nightPaper ? "text-sky-600 dark:text-sky-400" : ""}`}
           >
             <Contrast className="h-3.5 w-3.5" />
           </Button>
@@ -183,7 +183,7 @@ export function PdfPageViewer({ target, compact = false, onExpand }: PdfPageView
             size="icon"
             onClick={() => setZoomed((z) => !z)}
             aria-label={zoomed ? "Fit page to width" : "Zoom in PDF page"}
-            className="h-6 w-6"
+            className="h-8 w-8 sm:h-6 sm:w-6"
           >
             {zoomed ? <ZoomOut className="h-3.5 w-3.5" /> : <ZoomIn className="h-3.5 w-3.5" />}
           </Button>
@@ -195,7 +195,7 @@ export function PdfPageViewer({ target, compact = false, onExpand }: PdfPageView
               onClick={() => onExpand({ ...target, pageNumber })}
               aria-label="Open full-screen PDF preview"
               title="Expand full-screen"
-              className="h-6 w-6"
+              className="h-8 w-8 sm:h-6 sm:w-6"
             >
               <Maximize2 className="h-3.5 w-3.5" />
             </Button>

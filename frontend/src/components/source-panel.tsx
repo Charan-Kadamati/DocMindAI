@@ -93,7 +93,7 @@ export function SourcePanel({
           size="icon"
           onClick={onClose}
           aria-label="Collapse sources panel"
-          className="h-6 w-6"
+          className="h-8 w-8 sm:h-6 sm:w-6"
         >
           <X className="h-3.5 w-3.5" />
         </Button>

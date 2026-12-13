@@ -46,14 +46,10 @@ export default function LandingPage() {
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-[var(--background)] text-[var(--foreground)]">
-      {/* Soft atmospheric backdrop glow — balanced in light and dark modes */}
+      {/* Subtle atmospheric backdrop glow aligned across light and dark surfaces */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-[560px] bg-[radial-gradient(ellipse_80%_60%_at_50%_-10%,rgba(14,165,233,0.16),rgba(99,102,241,0.08)_45%,transparent_75%)] dark:bg-[radial-gradient(ellipse_80%_60%_at_50%_-10%,rgba(56,189,248,0.18),rgba(99,102,241,0.10)_45%,transparent_75%)]"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -top-24 left-1/2 h-72 w-[720px] -translate-x-1/2 rounded-full bg-gradient-to-r from-indigo-500/10 via-sky-500/10 to-emerald-500/10 blur-3xl dark:from-indigo-500/15 dark:via-sky-400/15 dark:to-emerald-400/15"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[520px] bg-[radial-gradient(ellipse_80%_55%_at_50%_-10%,rgba(14,165,233,0.12),rgba(99,102,241,0.06)_45%,transparent_75%)] dark:bg-[radial-gradient(ellipse_80%_55%_at_50%_-10%,rgba(56,189,248,0.12),rgba(99,102,241,0.07)_45%,transparent_75%)]"
       />
 
       <HeaderNav health={health} />
@@ -69,7 +65,7 @@ export default function LandingPage() {
               </span>
             </h1>
 
-            <p className="mx-auto mt-3.5 max-w-xl text-sm leading-relaxed text-slate-600 dark:text-slate-400 sm:text-base">
+            <p className="mx-auto mt-3.5 max-w-xl text-sm leading-relaxed text-[var(--muted-foreground)] sm:text-base">
               Upload technical PDFs, stream citation-backed answers in real time, and inspect
               highlighted source pages side-by-side.
             </p>
@@ -77,7 +73,7 @@ export default function LandingPage() {
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
               <Link
                 href="/workspace"
-                className="inline-flex h-10 items-center gap-2 rounded-lg bg-indigo-600 px-5 text-sm font-medium text-white shadow-sm shadow-indigo-600/20 transition-colors hover:bg-indigo-500 dark:bg-sky-400 dark:text-slate-950 dark:shadow-sky-500/15 dark:hover:bg-sky-300"
+                className="inline-flex h-10 items-center gap-2 rounded-lg bg-indigo-600 px-5 text-sm font-medium text-white shadow-sm shadow-indigo-600/15 transition-colors hover:bg-indigo-500 dark:bg-sky-500 dark:text-slate-950 dark:shadow-sky-500/15 dark:hover:bg-sky-400"
               >
                 <span>Open Workspace</span>
                 <ArrowRight className="h-4 w-4" />
@@ -85,7 +81,7 @@ export default function LandingPage() {
 
               <Link
                 href="/workspace?sample=1"
-                className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white/80 px-4 text-sm font-medium text-slate-800 backdrop-blur-sm transition-colors hover:border-sky-500/40 hover:bg-white dark:border-white/15 dark:bg-white/[0.04] dark:text-slate-100 dark:hover:border-sky-400/40 dark:hover:bg-white/[0.08]"
+                className="inline-flex h-10 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-elevated)] px-4 text-sm font-medium text-[var(--foreground)] transition-colors hover:border-sky-500/40 hover:bg-[var(--surface)]"
               >
                 <Sparkles className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
                 <span>Try with Sample PDF</span>
@@ -93,7 +89,7 @@ export default function LandingPage() {
 
               <Link
                 href="/how-it-works"
-                className="inline-flex h-10 items-center px-3 text-sm font-medium text-slate-600 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                className="inline-flex h-10 items-center px-3 text-sm font-medium text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
               >
                 How It Works
               </Link>
@@ -101,7 +97,7 @@ export default function LandingPage() {
           </div>
 
           {/* Clean 3-Pane Preview Card */}
-          <div className="mx-auto mt-9 max-w-4xl overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] shadow-xl shadow-slate-900/5 backdrop-blur-sm dark:shadow-2xl dark:shadow-black/50">
+          <div className="mx-auto mt-9 max-w-4xl overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] shadow-xl shadow-slate-900/5 dark:shadow-2xl dark:shadow-black/50">
             {/* Minimal Window Bar */}
             <div className="flex items-center justify-between border-b border-slate-200/80 bg-slate-100/70 px-4 py-2.5 text-[11px] text-slate-500 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-400">
               <div className="flex items-center gap-2 font-mono">

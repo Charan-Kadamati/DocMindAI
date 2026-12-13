@@ -30,6 +30,12 @@ import type {
 } from "@/lib/types";
 
 const LLM_SESSION_STORAGE_KEY = "documind_llm_config";
+const UI_STATE_STORAGE_PREFIX = "documind_ui_state_v1:";
+
+interface PersistedWorkspaceUiState {
+  selectedDocIds?: string[] | null;
+  inlineUploadNotices?: InlineUploadNotice[];
+}
 
 const DEFAULT_LLM_CONFIG: LLMConfig = {
   provider: "gemini",
@@ -44,6 +50,8 @@ function WorkspaceContent() {
   const autoSampleDoneRef = useRef(false);
   const initialChunkRef = useRef({ chunkSize: 500, chunkOverlap: 100 });
   const abortControllerRef = useRef<AbortController | null>(null);
+  const activeSessionIdRef = useRef<string | null>(null);
+  const hydratedUiSessionRef = useRef<string | null>(null);
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
@@ -89,13 +97,44 @@ function WorkspaceContent() {
       sampleData: Awaited<ReturnType<typeof fetchSampleMetadata>>,
       healthData: HealthResponse | null
     ) => {
+      const validDocIds = new Set(sessionData.documents.map((doc) => doc.document_id));
+      const storageKey = `${UI_STATE_STORAGE_PREFIX}${sessionData.session_id}`;
+      const isInitialHydration = hydratedUiSessionRef.current !== sessionData.session_id;
+      activeSessionIdRef.current = sessionData.session_id;
+
+      let restoredUi: PersistedWorkspaceUiState | null = null;
+      if (isInitialHydration) {
+        hydratedUiSessionRef.current = sessionData.session_id;
+        try {
+          const rawUi = window.sessionStorage.getItem(storageKey);
+          if (rawUi) {
+            restoredUi = JSON.parse(rawUi) as PersistedWorkspaceUiState;
+          }
+        } catch {
+          restoredUi = null;
+        }
+      }
+
       setDocuments(sessionData.documents);
       setSelectedDocIds((prev) => {
-        if (prev === null) return null;
-        const valid = prev.filter((id) =>
-          sessionData.documents.some((doc) => doc.document_id === id)
-        );
+        const sourceSelection = isInitialHydration && restoredUi ? restoredUi.selectedDocIds ?? null : prev;
+        if (sourceSelection === null || sessionData.documents.length === 0) return null;
+        const valid = sourceSelection.filter((id) => validDocIds.has(id));
         return valid.length === 0 || valid.length === sessionData.documents.length ? null : valid;
+      });
+      setInlineUploadNotices((prev) => {
+        const sourceNotices =
+          isInitialHydration && restoredUi && Array.isArray(restoredUi.inlineUploadNotices)
+            ? restoredUi.inlineUploadNotices
+            : prev;
+        if (sessionData.chat_history.length === 0) return [];
+        return sourceNotices
+          .filter((notice) => notice.afterMessageCount <= sessionData.chat_history.length)
+          .map((notice) => ({
+            ...notice,
+            documents: notice.documents.filter((doc) => validDocIds.has(doc.document_id)),
+          }))
+          .filter((notice) => notice.documents.length > 0);
       });
       setTotalPages(sessionData.total_pages);
       setTotalChunks(sessionData.total_chunks);
@@ -207,6 +246,22 @@ function WorkspaceContent() {
       active = false;
     };
   }, [applySessionPayload, autoSampleRequested]);
+
+  useEffect(() => {
+    const sid = activeSessionIdRef.current;
+    if (!sid || hydratedUiSessionRef.current !== sid) return;
+    try {
+      window.sessionStorage.setItem(
+        `${UI_STATE_STORAGE_PREFIX}${sid}`,
+        JSON.stringify({
+          selectedDocIds,
+          inlineUploadNotices,
+        })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [selectedDocIds, inlineUploadNotices]);
 
   const handleSaveLlmConfig = (next: LLMConfig) => {
     setLlmConfig(next);
@@ -467,6 +522,13 @@ function WorkspaceContent() {
     setSelectedDocIds(null);
     setInlineUploadNotices([]);
     setRightPanelOpen(false);
+    if (activeSessionIdRef.current) {
+      try {
+        window.sessionStorage.removeItem(`${UI_STATE_STORAGE_PREFIX}${activeSessionIdRef.current}`);
+      } catch {
+        // ignore storage errors
+      }
+    }
     try {
       await resetSession();
       setDocuments([]);

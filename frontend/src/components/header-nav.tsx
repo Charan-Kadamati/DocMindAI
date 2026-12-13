@@ -162,7 +162,7 @@ export function HeaderNav({
         {pathname !== "/workspace" && (
           <Link
             href="/workspace"
-            className="hidden rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white shadow-2xs transition-colors hover:bg-indigo-500 dark:bg-sky-400 dark:text-slate-950 dark:hover:bg-sky-300 sm:inline-flex"
+            className="hidden rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white shadow-2xs transition-colors hover:bg-indigo-500 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 sm:inline-flex"
           >
             Open Workspace
           </Link>

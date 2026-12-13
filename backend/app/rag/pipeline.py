@@ -40,6 +40,7 @@ class IngestedDocumentData:
     document: DocumentRecord
     chunks: List[ChunkRecord]
     embeddings: np.ndarray
+    used_ocr: bool = False
 
 
 @dataclass(frozen=True)
@@ -83,15 +84,30 @@ class RAGPipeline:
         chunk_size: int | None = None,
         chunk_overlap: int | None = None,
         is_sample: bool = False,
+        custom_api_key: str | None = None,
+        llm_provider: str = "gemini",
+        llm_model: str | None = None,
     ) -> IngestedDocumentData:
-        """Validate, extract, chunk, and embed a single PDF document."""
+        """Validate, extract, chunk, and embed a single PDF document (using Gemini OCR if scanned)."""
         c_size = chunk_size if chunk_size is not None else self.default_chunk_size
         c_overlap = chunk_overlap if chunk_overlap is not None else self.default_chunk_overlap
+
+        can_ocr = (
+            llm_provider == "gemini" and bool((custom_api_key or "").strip())
+        ) or self.llm_client.is_configured
+
+        def _ocr_page(_page_num: int, png_bytes: bytes) -> str:
+            return self.llm_client.ocr_image_bytes(
+                image_bytes=png_bytes,
+                model_override=llm_model if llm_provider == "gemini" else None,
+                custom_api_key=custom_api_key if llm_provider == "gemini" else None,
+            )
 
         extracted = extract_pdf_pages(
             raw_bytes=raw_bytes,
             filename=filename,
             max_upload_bytes=self.max_upload_bytes,
+            ocr_page_fn=_ocr_page if can_ocr else None,
         )
         doc_id = uuid.uuid4().hex[:12]
         chunks = chunk_document(
@@ -114,7 +130,12 @@ class RAGPipeline:
             chunk_overlap=c_overlap,
             is_sample=is_sample,
         )
-        return IngestedDocumentData(document=doc_record, chunks=chunks, embeddings=vectors)
+        return IngestedDocumentData(
+            document=doc_record,
+            chunks=chunks,
+            embeddings=vectors,
+            used_ocr=extracted.used_ocr,
+        )
 
     def _prepare_retrieval(
         self,
@@ -214,7 +235,6 @@ class RAGPipeline:
                 telemetry=telemetry,
             )
         elif retrieval.insufficient_evidence:
-            # Route to the selected AI model with transparent general-knowledge / greeting fallback
             return retrieval, citations, retrieval_config, chunk_sizes, avg_tokens, effective_threshold, fast_result
 
         return retrieval, citations, retrieval_config, chunk_sizes, avg_tokens, effective_threshold, fast_result

@@ -93,3 +93,31 @@ def test_hybrid_search_rescues_exact_id_and_number(shared_embedding_service):
         retrieval_mode="hybrid",
     )
     assert unrelated.insufficient_evidence is True
+
+
+def test_long_chunk_subwindow_pooling_preserves_tail_semantics(shared_embedding_service):
+    import numpy as np
+
+    from backend.app.rag.vector_store import FaissVectorStore
+
+    # 360+ boilerplate words push the key payload far past MiniLM's 256-WordPiece (~190-word) limit
+    prefix = " ".join(["system telemetry queue buffer sequence packet heartbeat"] * 60)
+    tail_fact = (
+        "Emergency aerospace satellite propulsion cryo-valve shutdown requires liquid nitrogen purge immediately."
+    )
+    long_chunk = f"{prefix} {tail_fact}"
+    distractor_chunk = (
+        "Cafeteria Tuesday lunch menu includes tomato basil soup, sourdough toast, and seasonal garden salad."
+    )
+
+    vectors = shared_embedding_service.embed_texts([long_chunk, distractor_chunk])
+    assert vectors.shape == (2, 384)
+    norms = np.linalg.norm(vectors, axis=1)
+    assert np.allclose(norms, 1.0, atol=1e-4)
+
+    store = FaissVectorStore(dimension=384)
+    store.add(vectors)
+    query_vec = shared_embedding_service.embed_query("aerospace satellite cryo-valve nitrogen purge")
+    hits = store.search(query_vec, top_k=2)
+    assert hits[0][0] == 0
+    assert hits[0][1] > hits[1][1]

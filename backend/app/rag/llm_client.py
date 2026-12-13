@@ -201,6 +201,34 @@ class GeminiLLMClient:
             provider="gemini",
         )
 
+    def ocr_image_bytes(
+        self,
+        image_bytes: bytes,
+        mime_type: str = "image/png",
+        model_override: Optional[str] = None,
+        custom_api_key: Optional[str] = None,
+    ) -> str:
+        """Transcribe legible text from a rendered PDF page image via Gemini Vision."""
+        client = self._get_gemini_client(custom_api_key)
+        chosen_model = (model_override or "").strip() or self.model_name
+        cfg = _build_gemini_config(
+            model_name=chosen_model,
+            system_instruction="Transcribe all legible text in this document page verbatim as plain text.",
+            temperature=0.0,
+            max_output_tokens=1800,
+        )
+        part = types.Part.from_bytes(data=image_bytes, mime_type=mime_type)
+        try:
+            response = client.models.generate_content(
+                model=chosen_model,
+                contents=[part, "Extract all text on this page faithfully. If blank, return empty text."],
+                config=cfg,
+            )
+            return (getattr(response, "text", None) or "").strip()
+        except Exception as exc:
+            logger.warning("Gemini Vision OCR skipped page due to error: %s", exc)
+            return ""
+
     def _stream_gemini(
         self,
         system_instruction: str,

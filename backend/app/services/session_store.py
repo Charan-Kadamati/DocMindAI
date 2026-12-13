@@ -30,6 +30,7 @@ class SessionWorkspace:
     vector_store: FaissVectorStore = field(default_factory=lambda: FaissVectorStore(384))
     chat_history: List[ChatHistoryItem] = field(default_factory=list)
     suggested_questions: List[str] = field(default_factory=list)
+    state_mtime: float = 0.0
 
 
 class SessionStore:
@@ -76,6 +77,10 @@ class SessionStore:
         state_file = sdir / "state.json"
         state_tmp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
         state_tmp.replace(state_file)
+        try:
+            ws.state_mtime = state_file.stat().st_mtime
+        except OSError:
+            pass
 
         if save_embeddings:
             emb_tmp = sdir / "embeddings.tmp.npy"
@@ -91,6 +96,7 @@ class SessionStore:
             return None
 
         try:
+            state_mtime = state_file.stat().st_mtime
             raw = json.loads(state_file.read_text(encoding="utf-8"))
             now = time.time()
             last_access = float(raw.get("last_accessed_at", now))
@@ -130,6 +136,7 @@ class SessionStore:
                 vector_store=vector_store,
                 chat_history=chat_history,
                 suggested_questions=suggested_questions,
+                state_mtime=state_mtime,
             )
         except Exception as exc:
             logger.warning("Failed to load session %s from disk: %s", session_id, exc)
@@ -145,8 +152,27 @@ class SessionStore:
                     self.reset_session(session_id)
                     ws = None
                 else:
-                    ws.last_accessed_at = now
-                    return ws
+                    # Reload from shared disk if another worker process updated or purged state.json.
+                    state_file = self._session_path(session_id) / "state.json"
+                    if state_file.exists():
+                        try:
+                            disk_mtime = state_file.stat().st_mtime
+                        except OSError:
+                            disk_mtime = ws.state_mtime
+                        if disk_mtime != ws.state_mtime:
+                            loaded = self._load_from_disk_locked(session_id)
+                            if loaded is not None:
+                                self._cache[session_id] = loaded
+                                return loaded
+                            self._cache.pop(session_id, None)
+                            ws = None
+                    elif ws.state_mtime > 0:
+                        self._cache.pop(session_id, None)
+                        ws = None
+
+                    if ws is not None:
+                        ws.last_accessed_at = now
+                        return ws
 
             loaded = self._load_from_disk_locked(session_id)
             if loaded is not None:

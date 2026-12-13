@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 from collections import OrderedDict
-from typing import Sequence
+from typing import List, Sequence, Tuple
 
 import numpy as np
 from sentence_transformers import SentenceTransformer
@@ -13,6 +13,31 @@ try:
     import torch
 except ImportError:  # pragma: no cover - sentence-transformers depends on torch
     torch = None
+
+# all-MiniLM-L6-v2 truncates inputs past 256 WordPiece tokens (~190 English words).
+# Passages exceeding _MAX_WINDOW_WORDS are encoded via overlapping sub-windows and mean-pooled.
+_MAX_WINDOW_WORDS = 180
+_WINDOW_OVERLAP_WORDS = 30
+
+
+def _split_for_model_window(
+    text: str,
+    max_words: int = _MAX_WINDOW_WORDS,
+    overlap_words: int = _WINDOW_OVERLAP_WORDS,
+) -> List[str]:
+    words = text.split()
+    if len(words) <= max_words:
+        return [text]
+    step = max(1, max_words - overlap_words)
+    windows: List[str] = []
+    start = 0
+    while start < len(words):
+        end = min(start + max_words, len(words))
+        windows.append(" ".join(words[start:end]))
+        if end >= len(words):
+            break
+        start += step
+    return windows
 
 
 class EmbeddingService:
@@ -49,11 +74,7 @@ class EmbeddingService:
         dim = getter()
         return int(dim) if dim is not None else 384
 
-    def embed_texts(self, texts: Sequence[str]) -> np.ndarray:
-        """Encode passages into L2-normalized float32 embeddings of shape (N, D)."""
-        if not texts:
-            return np.zeros((0, self.dimension), dtype=np.float32)
-
+    def _encode_batch(self, texts: Sequence[str]) -> np.ndarray:
         model = self._get_model()
         if torch is not None:
             with torch.inference_mode():
@@ -71,6 +92,37 @@ class EmbeddingService:
                 show_progress_bar=False,
             )
         return np.asarray(vectors, dtype=np.float32)
+
+    def embed_texts(self, texts: Sequence[str]) -> np.ndarray:
+        """Encode passages into L2-normalized float32 embeddings, mean-pooling sub-windows for long chunks."""
+        if not texts:
+            return np.zeros((0, self.dimension), dtype=np.float32)
+
+        flat_windows: List[str] = []
+        spans: List[Tuple[int, int]] = []
+        needs_pooling = False
+
+        for text in texts:
+            sub_windows = _split_for_model_window(text)
+            if len(sub_windows) > 1:
+                needs_pooling = True
+            start_idx = len(flat_windows)
+            flat_windows.extend(sub_windows)
+            spans.append((start_idx, len(flat_windows)))
+
+        encoded = self._encode_batch(flat_windows)
+        if not needs_pooling:
+            return encoded
+
+        pooled = np.zeros((len(texts), encoded.shape[1]), dtype=np.float32)
+        for out_idx, (start_idx, end_idx) in enumerate(spans):
+            if end_idx - start_idx == 1:
+                pooled[out_idx] = encoded[start_idx]
+            else:
+                avg = np.mean(encoded[start_idx:end_idx], axis=0)
+                norm = float(np.linalg.norm(avg))
+                pooled[out_idx] = avg / norm if norm > 0.0 else avg
+        return pooled
 
     def embed_query(self, query: str) -> np.ndarray:
         """Encode a single user query into an L2-normalized float32 vector of shape (1, D)."""

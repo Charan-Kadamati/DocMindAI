@@ -513,3 +513,54 @@ def test_per_document_scope_filtering(tmp_path: Path, shared_embedding_service):
     citations = scoped.json()["citations"]
     assert len(citations) >= 1
     assert all(c["document_id"] == docs["alpha.pdf"] for c in citations)
+
+
+def test_multi_worker_session_reload_and_sqlite_rate_limiter(tmp_path: Path):
+    import os
+
+    import numpy as np
+    from fastapi import HTTPException
+
+    from backend.app.models.schemas import ChatHistoryItem
+    from backend.app.services.security import SQLiteRateLimiter
+    from backend.app.services.session_store import SessionStore
+
+    storage_dir = tmp_path / "shared_sessions"
+    sid = str(uuid.uuid4())
+
+    worker_a = SessionStore(storage_dir=storage_dir, ttl_seconds=3600, embedding_dim=384)
+    worker_b = SessionStore(storage_dir=storage_dir, ttl_seconds=3600, embedding_dim=384)
+
+    # Both workers warm their in-memory cache first
+    ws_a = worker_a.get_or_create(sid)
+    ws_b = worker_b.get_or_create(sid)
+    assert len(ws_a.chat_history) == 0
+    assert len(ws_b.chat_history) == 0
+
+    # Ensure mtime tick on slower filesystems if needed, then worker A persists a turn
+    worker_a.append_chat_turns(
+        sid,
+        ChatHistoryItem(id="u1", role="user", content="Ping", timestamp="2026-01-01T00:00:00Z"),
+        ChatHistoryItem(id="a1", role="assistant", content="Pong", timestamp="2026-01-01T00:00:01Z"),
+    )
+    # Bump disk mtime explicitly so even coarse timestamp resolution registers change
+    state_file = storage_dir / sid / "state.json"
+    st = state_file.stat()
+    os.utime(state_file, (st.st_atime + 2.0, st.st_mtime + 2.0))
+
+    ws_b_reloaded = worker_b.get_or_create(sid)
+    assert len(ws_b_reloaded.chat_history) == 2
+    assert ws_b_reloaded.chat_history[1].content == "Pong"
+    assert isinstance(ws_b_reloaded.embeddings, np.ndarray)
+
+    # Verify SQLiteRateLimiter shares sliding-window quota across separate worker instances
+    db_path = tmp_path / ".rate_limits.sqlite3"
+    limiter_a = SQLiteRateLimiter(db_path=db_path, max_requests=3, window_seconds=60)
+    limiter_b = SQLiteRateLimiter(db_path=db_path, max_requests=3, window_seconds=60)
+    limiter_a.check(f"127.0.0.1:{sid}")
+    limiter_b.check(f"127.0.0.1:{sid}")
+    limiter_a.check(f"127.0.0.1:{sid}")
+    with pytest.raises(HTTPException) as exc_info:
+        limiter_b.check(f"127.0.0.1:{sid}")
+    assert exc_info.value.status_code == 429
+

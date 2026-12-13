@@ -15,7 +15,7 @@ from .config import Settings, get_settings
 from .rag.embeddings import EmbeddingService
 from .rag.llm_client import GeminiLLMClient
 from .rag.pipeline import RAGPipeline
-from .services.security import SlidingWindowRateLimiter
+from .services.security import create_rate_limiter
 from .services.session_store import SessionStore
 
 logging.basicConfig(
@@ -57,9 +57,11 @@ def create_app(
         max_docs_per_session=settings.max_docs_per_session,
         max_chunks_per_session=settings.max_chunks_per_session,
     )
-    rate_limiter = SlidingWindowRateLimiter(
+    rate_limiter = create_rate_limiter(
         max_requests=settings.rate_limit_requests,
         window_seconds=settings.rate_limit_window_seconds,
+        db_path=settings.session_storage_dir / ".rate_limits.sqlite3",
+        redis_url=settings.redis_url,
     )
 
     @asynccontextmanager

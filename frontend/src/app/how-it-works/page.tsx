@@ -142,7 +142,6 @@ export default function HowItWorksPage() {
       <HeaderNav health={health} />
 
       <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
-        {/* Clean Header + Compact Inline Live Telemetry */}
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border)] pb-5">
           <div>
             <Link
@@ -182,7 +181,6 @@ export default function HowItWorksPage() {
           </div>
         </div>
 
-        {/* Clean Tab Switcher */}
         <div
           role="tablist"
           aria-label="Architecture view"
@@ -221,7 +219,6 @@ export default function HowItWorksPage() {
         </div>
 
         {activeTab === "pipeline" ? (
-          /* Clean 2-Column Master-Detail Pipeline Explorer */
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             <div className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] lg:col-span-5">
               {PIPELINE_STAGES.map((stage) => {
@@ -304,7 +301,6 @@ export default function HowItWorksPage() {
             </div>
           </div>
         ) : (
-          /* Spacious 2-Column Concepts Grid */
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {CONCEPTS.map((c) => (
               <div

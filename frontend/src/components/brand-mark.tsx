@@ -5,13 +5,13 @@ interface BrandMarkProps {
   className?: string;
 }
 
-/** Crisp geometric document + search prism mark unifying Hero and Workspace branding. */
+/** Crisp layered-document vector mark unifying Hero and Workspace branding without template badges. */
 export function BrandMark({ className }: BrandMarkProps) {
   return (
     <span
       aria-hidden="true"
       className={cn(
-        "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-indigo-600 to-sky-500 text-white shadow-xs dark:from-sky-400 dark:to-emerald-400 dark:text-slate-950",
+        "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--surface-elevated)] text-sky-600 shadow-2xs dark:text-sky-400",
         className
       )}
     >

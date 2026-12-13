@@ -77,6 +77,7 @@ class Settings(BaseModel):
     # Rate limiting & timeouts
     rate_limit_requests: int = Field(default_factory=lambda: int(os.getenv("RATE_LIMIT_REQUESTS", "30")))
     rate_limit_window_seconds: int = Field(default_factory=lambda: int(os.getenv("RATE_LIMIT_WINDOW_SECONDS", "60")))
+    redis_url: str = Field(default_factory=lambda: os.getenv("REDIS_URL", "").strip())
     llm_timeout_seconds: int = Field(default_factory=lambda: int(os.getenv("LLM_TIMEOUT_SECONDS", "30")))
     max_history_turns: int = Field(default_factory=lambda: int(os.getenv("MAX_HISTORY_TURNS", "6")))
 

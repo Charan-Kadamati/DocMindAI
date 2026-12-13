@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List
+from typing import Callable, List, Optional
 
 import pymupdf
 
@@ -26,6 +26,7 @@ class ExtractedDocument:
     file_size_bytes: int
     page_count: int
     pages: List[ExtractedPage]
+    used_ocr: bool = False
 
 
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._ -]+")
@@ -73,8 +74,10 @@ def extract_pdf_pages(
     raw_bytes: bytes,
     filename: str,
     max_upload_bytes: int = 15 * 1024 * 1024,
+    ocr_page_fn: Optional[Callable[[int, bytes], str]] = None,
+    max_ocr_pages: int = 10,
 ) -> ExtractedDocument:
-    """Validate and extract cleaned text per page from PDF bytes."""
+    """Validate and extract cleaned text per page from PDF bytes (with optional scanned-PDF OCR fallback)."""
     safe_name = validate_pdf_bytes(raw_bytes, filename, max_upload_bytes)
 
     try:
@@ -102,9 +105,24 @@ def extract_pdf_pages(
             if cleaned:
                 extracted_pages.append(ExtractedPage(page_number=idx + 1, text=cleaned))
 
+        used_ocr = False
+        if not extracted_pages and ocr_page_fn is not None and page_count <= max_ocr_pages:
+            # Attempt multimodal OCR only when pages contain embedded visual content (images/drawings)
+            for idx in range(page_count):
+                page = doc[idx]
+                if not page.get_images() and not page.get_drawings():
+                    continue
+                pix = page.get_pixmap(dpi=130, alpha=False)
+                ocr_raw = (ocr_page_fn(idx + 1, pix.tobytes("png")) or "").strip()
+                ocr_clean = re.sub(r"[ \t]+", " ", ocr_raw)
+                ocr_clean = re.sub(r"\n{3,}", "\n\n", ocr_clean).strip()
+                if ocr_clean:
+                    extracted_pages.append(ExtractedPage(page_number=idx + 1, text=ocr_clean))
+                    used_ocr = True
+
         if not extracted_pages:
             raise PDFValidationError(
-                f"No extractable text found in '{safe_name}'. Scanned image-only PDFs without an OCR text layer are unsupported."
+                f"No extractable text found in '{safe_name}'. Scanned image-only PDFs require Gemini OCR or an embedded text layer."
             )
 
         return ExtractedDocument(
@@ -112,6 +130,7 @@ def extract_pdf_pages(
             file_size_bytes=len(raw_bytes),
             page_count=page_count,
             pages=extracted_pages,
+            used_ocr=used_ocr,
         )
     finally:
         doc.close()
